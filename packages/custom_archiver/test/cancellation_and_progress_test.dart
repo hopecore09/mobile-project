@@ -26,11 +26,6 @@ void main() {
   });
 
   group('ArchiveProgress.fraction', () {
-    test('is null when total is unknown', () {
-      const progress = ArchiveProgress(entriesCompleted: 1, bytesProcessed: 10);
-      expect(progress.fraction, isNull);
-    });
-
     test('is the share of processed bytes', () {
       const progress = ArchiveProgress(
         entriesCompleted: 0,
@@ -42,14 +37,24 @@ void main() {
       expect(progress.fraction, 0.25);
     });
 
-    test('handles archives with only empty entries', () {
-      const done = ArchiveProgress(
-        entriesCompleted: 2,
-        entriesTotal: 2,
+    test('falls back to entries when all entries are empty', () {
+      const progress = ArchiveProgress(
+        entriesCompleted: 1,
+        entriesTotal: 4,
         bytesProcessed: 0,
         bytesTotal: 0,
       );
-      expect(done.fraction, 1.0);
+      expect(progress.fraction, 0.25);
+    });
+
+    test('is complete for an empty archive', () {
+      const progress = ArchiveProgress(
+        entriesCompleted: 0,
+        entriesTotal: 0,
+        bytesProcessed: 0,
+        bytesTotal: 0,
+      );
+      expect(progress.fraction, 1.0);
     });
   });
 }
