@@ -1,4 +1,3 @@
-/// Public API of the custom archiver.
 library custom_archiver;
 
 export 'src/api/archive_packer.dart';

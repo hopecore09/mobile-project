@@ -3,18 +3,11 @@ import 'dart:convert';
 import 'archiver_error.dart';
 import 'archiver_exception.dart';
 
-/// Rules for entry paths stored in an archive (see FORMAT.md, "Пути записей").
 abstract final class ArchivePaths {
-  /// Maximum length of a path in UTF-8 bytes (the `pathLength` field is uint16).
   static const int maxLengthInBytes = 0xFFFF;
 
   static final RegExp _drivePrefix = RegExp(r'^[A-Za-z]:');
 
-  /// Returns [path] unchanged if it is a safe relative archive path.
-  ///
-  /// Throws [ArchiverException] if the path is empty, too long, absolute,
-  /// has empty, `.` or `..` segments, contains `\` or control characters.
-  /// Unpackers call this before `EntryTarget.create`.
   static String validate(String path) {
     if (path.isEmpty) {
       throw _unsafe(path, 'path is empty');
