@@ -1,0 +1,90 @@
+import 'package:custom_archiver/custom_archiver.dart';
+import 'package:custom_archiver/src/codec/lz77/lz77_decoder.dart';
+import 'package:custom_archiver/src/codec/lz77/lz77_limits.dart';
+import 'package:custom_archiver/src/codec/lz77/lz77_token.dart';
+import 'package:test/test.dart';
+
+const _decoder = Lz77Decoder();
+
+final _invalidFormat = throwsA(
+  isA<ArchiverException>().having(
+    (e) => e.code,
+    'code',
+    ArchiverError.invalidFormat,
+  ),
+);
+
+List<Lz77Token> _literals(Iterable<int> bytes) =>
+    [for (final byte in bytes) Lz77Literal(byte)];
+
+void main() {
+  test('decodes no tokens to an empty block', () {
+    expect(_decoder.decode(const []), isEmpty);
+  });
+
+  test('decodes literals and a back reference', () {
+    final tokens = [
+      ..._literals([1, 2, 3]),
+      const Lz77Match(3, 3)
+    ];
+    expect(_decoder.decode(tokens), [1, 2, 3, 1, 2, 3]);
+  });
+
+  test('decodes an overlapping match byte by byte', () {
+    final tokens = [
+      ..._literals([7, 8]),
+      const Lz77Match(5, 2)
+    ];
+    expect(_decoder.decode(tokens), [7, 8, 7, 8, 7, 8, 7]);
+  });
+
+  test('decodes a match at the maximum offset and length', () {
+    final prefix = List<int>.generate(Lz77Limits.maxOffset, (i) => i % 251);
+    final tokens = [
+      ..._literals(prefix),
+      const Lz77Match(Lz77Limits.maxMatchLength, Lz77Limits.maxOffset),
+    ];
+    final decoded = _decoder.decode(tokens);
+    expect(decoded.length, Lz77Limits.maxOffset + Lz77Limits.maxMatchLength);
+    expect(
+      decoded.sublist(Lz77Limits.maxOffset),
+      prefix.sublist(0, Lz77Limits.maxMatchLength),
+    );
+  });
+
+  group('rejects', () {
+    final cases = <String, List<Lz77Token>>{
+      'offset beyond decoded bytes': [
+        ..._literals([1, 2]),
+        const Lz77Match(3, 3),
+      ],
+      'match at the start of a block': [const Lz77Match(3, 1)],
+      'zero offset': [
+        ..._literals([1]),
+        const Lz77Match(3, 0),
+      ],
+      'offset above the window': [
+        ..._literals(List.filled(Lz77Limits.maxOffset + 1, 0)),
+        const Lz77Match(3, Lz77Limits.maxOffset + 1),
+      ],
+      'length below the minimum': [
+        ..._literals([1, 2]),
+        const Lz77Match(2, 1),
+      ],
+      'length above the maximum': [
+        ..._literals([1]),
+        const Lz77Match(Lz77Limits.maxMatchLength + 1, 1),
+      ],
+      'literal outside a byte': [const Lz77Literal(256)],
+      'negative literal': [const Lz77Literal(-1)],
+      'output larger than a block': [
+        ..._literals([0]),
+        for (var i = 0; i < 255; i++)
+          const Lz77Match(Lz77Limits.maxMatchLength, 1),
+      ],
+    };
+    cases.forEach((name, tokens) {
+      test(name, () => expect(() => _decoder.decode(tokens), _invalidFormat));
+    });
+  });
+}
