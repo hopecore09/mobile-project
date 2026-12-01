@@ -1,7 +1,6 @@
 library custom_archiver;
 
 export 'src/api/archive_packer.dart';
-export 'src/api/archive_path_registry.dart';
 export 'src/api/archive_paths.dart';
 export 'src/api/archive_progress.dart';
 export 'src/api/archive_unpacker.dart';
