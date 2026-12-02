@@ -1,8 +1,8 @@
 import 'dart:convert';
 
-import 'archiver_error.dart';
-import 'archiver_exception.dart';
-import 'entry_type.dart';
+import '../api/archiver_error.dart';
+import '../api/archiver_exception.dart';
+import '../api/entry_type.dart';
 
 class ArchivePathRegistry {
   final Map<String, EntryType> _entries = {};

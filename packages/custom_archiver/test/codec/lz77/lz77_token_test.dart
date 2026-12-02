@@ -8,7 +8,6 @@ void main() {
     expect(Lz77Limits.maxMatchLength, 258);
     expect(Lz77Limits.minOffset, 1);
     expect(Lz77Limits.maxOffset, 32768);
-    expect(Lz77Limits.maxBlockLength, 65536);
   });
 
   test('tokens compare by value', () {

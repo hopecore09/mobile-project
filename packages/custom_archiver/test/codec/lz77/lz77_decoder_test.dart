@@ -2,9 +2,10 @@ import 'package:custom_archiver/custom_archiver.dart';
 import 'package:custom_archiver/src/codec/lz77/lz77_decoder.dart';
 import 'package:custom_archiver/src/codec/lz77/lz77_limits.dart';
 import 'package:custom_archiver/src/codec/lz77/lz77_token.dart';
+import 'package:custom_archiver/src/format/block_limits.dart';
 import 'package:test/test.dart';
 
-const _decoder = Lz77Decoder();
+const _decoder = Lz77Decoder(maxBlockLength: BlockLimits.maxBlockLength);
 
 final _invalidFormat = throwsA(
   isA<ArchiverException>().having(
@@ -49,6 +50,18 @@ void main() {
     expect(
       decoded.sublist(Lz77Limits.maxOffset),
       prefix.sublist(0, Lz77Limits.maxMatchLength),
+    );
+  });
+
+  test('honours a smaller block length limit', () {
+    const decoder = Lz77Decoder(maxBlockLength: 4);
+    expect(decoder.decode(_literals([1, 2, 3, 4])), [1, 2, 3, 4]);
+    expect(
+      () => decoder.decode([
+        ..._literals([1, 2, 3, 4]),
+        const Lz77Literal(5)
+      ]),
+      _invalidFormat,
     );
   });
 

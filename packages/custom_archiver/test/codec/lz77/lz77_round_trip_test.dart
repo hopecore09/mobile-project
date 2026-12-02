@@ -6,10 +6,11 @@ import 'package:custom_archiver/src/codec/lz77/lz77_decoder.dart';
 import 'package:custom_archiver/src/codec/lz77/lz77_encoder.dart';
 import 'package:custom_archiver/src/codec/lz77/lz77_limits.dart';
 import 'package:custom_archiver/src/codec/lz77/lz77_token.dart';
+import 'package:custom_archiver/src/format/block_limits.dart';
 import 'package:test/test.dart';
 
-const _encoder = Lz77Encoder();
-const _decoder = Lz77Decoder();
+const _encoder = Lz77Encoder(maxBlockLength: BlockLimits.maxBlockLength);
+const _decoder = Lz77Decoder(maxBlockLength: BlockLimits.maxBlockLength);
 
 Uint8List _random(int length, int seed) {
   final random = Random(seed);
@@ -53,7 +54,7 @@ void main() {
   });
 
   test('all-same bytes use maximal overlapping matches', () {
-    final tokens = _roundTrip(Uint8List(Lz77Limits.maxBlockLength));
+    final tokens = _roundTrip(Uint8List(BlockLimits.maxBlockLength));
     expect(tokens.first, const Lz77Literal(0));
     expect(
       _matches(tokens).take(10),
@@ -73,11 +74,11 @@ void main() {
   });
 
   test('exactly 64 KiB of random bytes', () {
-    _roundTrip(_random(Lz77Limits.maxBlockLength, 2));
+    _roundTrip(_random(BlockLimits.maxBlockLength, 2));
   });
 
   test('exactly 64 KiB of text', () {
-    _roundTrip(_text(Lz77Limits.maxBlockLength));
+    _roundTrip(_text(BlockLimits.maxBlockLength));
   });
 
   test('a match at the maximum length and offset', () {
@@ -118,6 +119,16 @@ void main() {
     expect(_matches(tokens).where((m) => m.offset < m.length), isNotEmpty);
   });
 
+  test('defers a short match to a longer one starting one byte later', () {
+    final data = Uint8List.fromList('ABCxBCDEFABCDEF'.codeUnits);
+    expect(_encoder.encode(data), [
+      for (final byte in 'ABCxBCDEF'.codeUnits) Lz77Literal(byte),
+      const Lz77Literal(65),
+      const Lz77Match(5, 6),
+    ]);
+    expect(_decoder.decode(_encoder.encode(data)), data);
+  });
+
   test('encoding is deterministic', () {
     final data = _text(5000);
     expect(_encoder.encode(data), _encoder.encode(data));
@@ -125,7 +136,7 @@ void main() {
 
   test('rejects a block larger than 64 KiB', () {
     expect(
-      () => _encoder.encode(Uint8List(Lz77Limits.maxBlockLength + 1)),
+      () => _encoder.encode(Uint8List(BlockLimits.maxBlockLength + 1)),
       throwsArgumentError,
     );
   });

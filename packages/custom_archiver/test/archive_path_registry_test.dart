@@ -1,5 +1,5 @@
 import 'package:custom_archiver/custom_archiver.dart';
-import 'package:custom_archiver/src/api/archive_path_registry.dart';
+import 'package:custom_archiver/src/format/archive_path_registry.dart';
 import 'package:test/test.dart';
 
 typedef _Entry = (String, EntryType);
