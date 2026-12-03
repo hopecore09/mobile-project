@@ -1,0 +1,184 @@
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:custom_archiver/custom_archiver.dart';
+import 'package:custom_archiver/src/codec/block/block_decoder.dart';
+import 'package:custom_archiver/src/codec/block/block_encoder.dart';
+import 'package:custom_archiver/src/codec/huffman/huffman_alphabets.dart';
+import 'package:custom_archiver/src/format/crc32.dart';
+import 'package:custom_archiver/src/codec/huffman/huffman_table_codec.dart';
+import 'package:custom_archiver/src/codec/huffman/canonical_huffman.dart';
+import 'package:custom_archiver/src/codec/bit/bit_writer.dart';
+import 'package:custom_archiver/src/codec/block/block_frame.dart';
+import 'package:custom_archiver/src/codec/lz77/lz77_limits.dart';
+import 'package:custom_archiver/src/format/block_limits.dart';
+import 'package:test/test.dart';
+
+const _encoder = BlockEncoder(maxBlockLength: BlockLimits.maxBlockLength);
+const _decoder = BlockDecoder(maxBlockLength: BlockLimits.maxBlockLength);
+
+final _invalidFormat = throwsA(
+  isA<ArchiverException>().having(
+    (e) => e.code,
+    'code',
+    ArchiverError.invalidFormat,
+  ),
+);
+
+final _crcMismatch = throwsA(
+  isA<ArchiverException>().having(
+    (e) => e.code,
+    'code',
+    ArchiverError.crcMismatch,
+  ),
+);
+
+final _sizeMismatch = throwsA(
+  isA<ArchiverException>().having(
+    (e) => e.code,
+    'code',
+    ArchiverError.sizeMismatch,
+  ),
+);
+
+Uint8List _bytes(List<int> values) => Uint8List.fromList(values);
+
+Uint8List _random(int length, int seed) {
+  final random = Random(seed);
+  return Uint8List.fromList(
+    List<int>.generate(length, (_) => random.nextInt(256)),
+  );
+}
+
+Uint8List _text(int length) {
+  const sentence = 'Архиватор сжимает файлы по блокам, the quick brown fox '
+      'jumps over the lazy dog. ';
+  final buffer = StringBuffer();
+  while (buffer.length < length) {
+    buffer.write(sentence);
+  }
+  return Uint8List.fromList(utf8.encode(buffer.toString()).sublist(0, length));
+}
+
+DecodedBlock _roundTrip(Uint8List original) {
+  final encoded = _encoder.encode(original);
+  final decoded = _decoder.decode(encoded);
+  expect(decoded.bytes, original);
+  expect(decoded.bytesRead, encoded.length);
+  return decoded;
+}
+
+Uint8List _compressedLiteralBlock(int byte) {
+  final lengths = List<int>.filled(LitLenAlphabet.size, 0);
+  lengths[byte] = 1;
+  lengths[LitLenAlphabet.endOfBlock] = 1;
+  final litLen = CanonicalHuffman.fromLengths(lengths);
+  final bits = BitWriter()
+    ..writeBits(litLen.codeOf(byte), 1)
+    ..writeBits(litLen.codeOf(LitLenAlphabet.endOfBlock), 1);
+  final payload = BytesBuilder(copy: false)
+    ..add(HuffmanTableCodec.encodeLitLen(lengths))
+    ..add(HuffmanTableCodec.encodeDist(List.filled(DistAlphabet.size, 0)))
+    ..add(bits.takeBytes());
+  return BlockFrame.write(
+    originalLength: 1,
+    method: BlockFrame.compressed,
+    crc: Crc32.of([byte]),
+    payload: payload.takeBytes(),
+  );
+}
+
+void main() {
+  group('BlockEncoder and BlockDecoder', () {
+    test('rejects an empty data block', () {
+      expect(() => _encoder.encode(Uint8List(0)), throwsArgumentError);
+    });
+
+    test('round-trips a single byte as a stored block', () {
+      final decoded = _roundTrip(_bytes([0]));
+      expect(decoded.method, BlockFrame.stored);
+    });
+
+    test('round-trips a tiny mix of literals including zero', () {
+      _roundTrip(_bytes([0, 1, 2, 0, 255]));
+    });
+
+    test('stores incompressible random data uncompressed', () {
+      final original = _random(1024, 1);
+      final decoded = _roundTrip(original);
+      expect(decoded.method, BlockFrame.stored);
+    });
+
+    test('compresses repeated text', () {
+      final original = _text(4096);
+      final decoded = _roundTrip(original);
+      expect(decoded.method, BlockFrame.compressed);
+    });
+
+    test('round-trips exactly 64 KiB of text', () {
+      final decoded = _roundTrip(_text(BlockLimits.maxBlockLength));
+      expect(decoded.method, BlockFrame.compressed);
+    });
+
+    test('round-trips a match at the maximum length and offset', () {
+      final prefix = _random(Lz77Limits.maxOffset, 3);
+      final original = Uint8List.fromList([
+        ...prefix,
+        ...prefix.sublist(0, 1024),
+      ]);
+      final decoded = _roundTrip(original);
+      expect(decoded.method, BlockFrame.compressed);
+    });
+
+    test('does not treat a literal as a negative match length', () {
+      expect(() => LitLenAlphabet.lengthOf(0), throwsArgumentError);
+      expect(() => LitLenAlphabet.lengthOf(256), throwsArgumentError);
+      _roundTrip(_bytes([0, 0, 0, 1, 2, 3]));
+    });
+
+    test('rejects a corrupted CRC', () {
+      final encoded = _encoder.encode(_text(256));
+      encoded[BlockFrame.headerSize - 1] ^= 0xFF;
+      expect(() => _decoder.decode(encoded), _crcMismatch);
+    });
+
+    test('rejects an unknown method', () {
+      final encoded = _encoder.encode(_bytes([1, 2, 3, 4]));
+      encoded[BlockFrame.methodOffset] = 2;
+      expect(() => _decoder.decode(encoded), _invalidFormat);
+    });
+
+    test('rejects a decoded length that does not match originalLength', () {
+      final encoded = _encoder.encode(_text(4096));
+      expect(BlockFrame.read(encoded).method, BlockFrame.compressed);
+      ByteData.sublistView(encoded).setUint32(0, 10, Endian.little);
+      expect(() => _decoder.decode(encoded), _sizeMismatch);
+    });
+
+    test('rejects an extra byte after the Huffman bit stream', () {
+      final encoded = _compressedLiteralBlock(65);
+      final frame = BlockFrame.read(encoded);
+      expect(frame.method, BlockFrame.compressed);
+      final padded = Uint8List(encoded.length + 1)
+        ..setRange(0, encoded.length, encoded);
+      ByteData.sublistView(padded)
+          .setUint32(4, frame.storedLength + 1, Endian.little);
+      expect(() => _decoder.decode(padded), _invalidFormat);
+    });
+
+    test('rejects a non-zero padding tail after EOB', () {
+      final encoded = _compressedLiteralBlock(65);
+      expect(_decoder.decode(encoded).bytes, [65]);
+      encoded[encoded.length - 1] |= 0x01;
+      expect(() => _decoder.decode(encoded), _invalidFormat);
+    });
+
+    test('rejects a stored block whose lengths disagree', () {
+      final encoded = _encoder.encode(_random(32, 8));
+      expect(BlockFrame.read(encoded).method, BlockFrame.stored);
+      ByteData.sublistView(encoded).setUint32(0, 31, Endian.little);
+      expect(() => _decoder.decode(encoded), _invalidFormat);
+    });
+  });
+}
