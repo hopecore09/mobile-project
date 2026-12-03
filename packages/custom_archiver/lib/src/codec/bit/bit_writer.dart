@@ -7,6 +7,13 @@ class BitWriter {
 
   void writeBits(int value, int bitCount) {
     _checkBitCount(bitCount);
+    if (value < 0 || value >= (1 << bitCount)) {
+      throw ArgumentError.value(
+        value,
+        'value',
+        'must be in 0..${(1 << bitCount) - 1}',
+      );
+    }
     var remaining = bitCount;
     while (remaining > 0) {
       final space = 8 - _filled;

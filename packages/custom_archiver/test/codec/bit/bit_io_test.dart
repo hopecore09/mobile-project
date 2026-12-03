@@ -62,7 +62,7 @@ void main() {
     test('ignores a zero-length write', () {
       expect(
         _write((w) {
-          w.writeBits(0xFF, 0);
+          w.writeBits(0, 0);
           w.writeBits(1, 1);
         }),
         [0x80],
@@ -72,6 +72,13 @@ void main() {
     test('rejects a bit count outside 0..32', () {
       expect(() => BitWriter().writeBits(0, -1), throwsArgumentError);
       expect(() => BitWriter().writeBits(0, 33), throwsArgumentError);
+    });
+
+    test('rejects a value that does not fit in the bit count', () {
+      expect(() => BitWriter().writeBits(-1, 3), throwsArgumentError);
+      expect(() => BitWriter().writeBits(8, 3), throwsArgumentError);
+      expect(() => BitWriter().writeBits(1, 0), throwsArgumentError);
+      expect(_write((w) => w.writeBits(7, 3)), [0xE0]);
     });
   });
 
