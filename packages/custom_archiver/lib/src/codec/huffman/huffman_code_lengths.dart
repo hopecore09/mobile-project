@@ -23,6 +23,14 @@ class HuffmanCodeLengths {
       }
       if (frequencies[symbol] > 0) used.add(symbol);
     }
+    if (used.length > (1 << maxCodeLength)) {
+      throw ArgumentError.value(
+        used.length,
+        'frequencies',
+        'cannot encode more than ${1 << maxCodeLength} symbols '
+            'with max length $maxCodeLength',
+      );
+    }
     final lengths = List<int>.filled(frequencies.length, 0);
     if (used.isEmpty) return lengths;
     if (used.length == 1) {

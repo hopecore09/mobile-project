@@ -1,18 +1,40 @@
+import '../lz77/lz77_limits.dart';
+
 abstract final class LitLenAlphabet {
   static const int size = 513;
   static const int endOfBlock = 256;
-  static const int minMatchLength = 3;
-  static const int maxMatchLength = 258;
+  static const int minMatchLength = Lz77Limits.minMatchLength;
+  static const int maxMatchLength = Lz77Limits.maxMatchLength;
+  static const int minLengthSymbol = 257;
+  static const int maxLengthSymbol = 512;
 
-  static int symbolForLength(int length) => length + 254;
+  static int symbolForLength(int length) {
+    if (length < minMatchLength || length > maxMatchLength) {
+      throw ArgumentError.value(
+        length,
+        'length',
+        'must be in $minMatchLength..$maxMatchLength',
+      );
+    }
+    return length + 254;
+  }
 
-  static int lengthOf(int symbol) => symbol - 254;
+  static int lengthOf(int symbol) {
+    if (symbol < minLengthSymbol || symbol > maxLengthSymbol) {
+      throw ArgumentError.value(
+        symbol,
+        'symbol',
+        'must be in $minLengthSymbol..$maxLengthSymbol',
+      );
+    }
+    return symbol - 254;
+  }
 }
 
 abstract final class DistAlphabet {
   static const int size = 16;
-  static const int minOffset = 1;
-  static const int maxOffset = 32768;
+  static const int minOffset = Lz77Limits.minOffset;
+  static const int maxOffset = Lz77Limits.maxOffset;
 
   static int extraBitCount(int code) {
     _checkCode(code);

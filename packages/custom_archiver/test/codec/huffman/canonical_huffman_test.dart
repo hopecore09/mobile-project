@@ -127,6 +127,16 @@ void main() {
       expect(CanonicalHuffman.fromLengths(lengths).lengths, lengths);
     });
 
+    test('rejects more symbols than the max code length can distinguish', () {
+      expect(
+        () => HuffmanCodeLengths.fromFrequencies(
+          List.filled(5, 1),
+          maxCodeLength: 2,
+        ),
+        throwsArgumentError,
+      );
+    });
+
     test('caps lengths at 15 for a skewed alphabet', () {
       final frequencies = List<int>.filled(24, 0);
       frequencies[0] = 1;

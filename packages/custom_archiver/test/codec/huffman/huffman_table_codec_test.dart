@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:custom_archiver/custom_archiver.dart';
 import 'package:custom_archiver/src/codec/huffman/canonical_huffman.dart';
 import 'package:custom_archiver/src/codec/huffman/huffman_alphabets.dart';
+import 'package:custom_archiver/src/codec/lz77/lz77_limits.dart';
 import 'package:custom_archiver/src/codec/huffman/huffman_table_codec.dart';
 import 'package:test/test.dart';
 
@@ -86,9 +87,27 @@ void main() {
     });
   });
 
+  group('LitLenAlphabet and DistAlphabet limits', () {
+    test('match the LZ77 limits', () {
+      expect(LitLenAlphabet.minMatchLength, Lz77Limits.minMatchLength);
+      expect(LitLenAlphabet.maxMatchLength, Lz77Limits.maxMatchLength);
+      expect(DistAlphabet.minOffset, Lz77Limits.minOffset);
+      expect(DistAlphabet.maxOffset, Lz77Limits.maxOffset);
+    });
+
+    test('lengthOf rejects a literal or EOB symbol', () {
+      expect(() => LitLenAlphabet.lengthOf(255), throwsArgumentError);
+      expect(() => LitLenAlphabet.lengthOf(256), throwsArgumentError);
+      expect(() => LitLenAlphabet.lengthOf(513), throwsArgumentError);
+      expect(LitLenAlphabet.lengthOf(257), 3);
+      expect(LitLenAlphabet.lengthOf(512), 258);
+    });
+  });
+
   group('HuffmanTableCodec', () {
     test('round-trips a Dist table, including an empty one', () {
-      final empty = HuffmanTableCodec.encode(List.filled(DistAlphabet.size, 0));
+      final empty =
+          HuffmanTableCodec.encodeDist(List.filled(DistAlphabet.size, 0));
       expect(empty.sublist(0, 2), [16, 0]);
       expect(empty.length, HuffmanTableCodec.encodedSize(DistAlphabet.size));
       final decoded = HuffmanTableCodec.decodeDist(empty);
@@ -113,13 +132,13 @@ void main() {
         0,
         2,
       ]).lengths;
-      final bytes = HuffmanTableCodec.encode(lengths);
+      final bytes = HuffmanTableCodec.encodeDist(lengths);
       expect(HuffmanTableCodec.decodeDist(bytes).table.lengths, lengths);
     });
 
     test('round-trips a LitLen table that uses only EOB', () {
       final lengths = _litLenOnlyEob();
-      final bytes = HuffmanTableCodec.encode(lengths);
+      final bytes = HuffmanTableCodec.encodeLitLen(lengths);
       expect(bytes.length, 259);
       expect(bytes.sublist(0, 2), [0x01, 0x02]);
       expect(bytes.last & 0x0F, 0);
@@ -130,13 +149,13 @@ void main() {
     });
 
     test('rejects a non-zero padding nibble when N is 513', () {
-      final bytes = HuffmanTableCodec.encode(_litLenOnlyEob());
+      final bytes = HuffmanTableCodec.encodeLitLen(_litLenOnlyEob());
       bytes[bytes.length - 1] = (bytes.last & 0xF0) | 0x01;
       expect(() => HuffmanTableCodec.decodeLitLen(bytes), _invalidFormat);
     });
 
     test('rejects a wrong symbol count', () {
-      final bytes = HuffmanTableCodec.encode(_litLenOnlyEob());
+      final bytes = HuffmanTableCodec.encodeLitLen(_litLenOnlyEob());
       bytes[0] = 0x00;
       bytes[1] = 0x02;
       expect(() => HuffmanTableCodec.decodeLitLen(bytes), _invalidFormat);
@@ -146,13 +165,27 @@ void main() {
       final lengths = List<int>.filled(LitLenAlphabet.size, 0);
       lengths[0] = 1;
       expect(
-        () => HuffmanTableCodec.decodeLitLen(HuffmanTableCodec.encode(lengths)),
+        () => HuffmanTableCodec.encodeLitLen(lengths),
+        _invalidFormat,
+      );
+    });
+
+    test('rejects encoding a LitLen table of the wrong size', () {
+      expect(
+        () => HuffmanTableCodec.encodeLitLen(List.filled(16, 0)),
+        _invalidFormat,
+      );
+    });
+
+    test('rejects encoding a Dist table of the wrong size', () {
+      expect(
+        () => HuffmanTableCodec.encodeDist(_litLenOnlyEob()),
         _invalidFormat,
       );
     });
 
     test('rejects a truncated table', () {
-      final bytes = HuffmanTableCodec.encode(_litLenOnlyEob());
+      final bytes = HuffmanTableCodec.encodeLitLen(_litLenOnlyEob());
       expect(
         () => HuffmanTableCodec.decodeLitLen(
           Uint8List.sublistView(bytes, 0, 10),

@@ -9,6 +9,33 @@ import 'huffman_code_lengths.dart';
 class HuffmanTableCodec {
   static int encodedSize(int symbolCount) => 2 + (symbolCount + 1) ~/ 2;
 
+  static Uint8List encodeLitLen(List<int> lengths) {
+    _checkCount(lengths, LitLenAlphabet.size);
+    if (lengths[LitLenAlphabet.endOfBlock] == 0) {
+      throw const ArchiverException(
+        ArchiverError.invalidFormat,
+        'LitLen table is missing the end-of-block symbol',
+      );
+    }
+    CanonicalHuffman.fromLengths(lengths);
+    return encode(lengths);
+  }
+
+  static Uint8List encodeDist(List<int> lengths) {
+    _checkCount(lengths, DistAlphabet.size);
+    CanonicalHuffman.fromLengths(lengths, allowEmpty: true);
+    return encode(lengths);
+  }
+
+  static void _checkCount(List<int> lengths, int symbolCount) {
+    if (lengths.length != symbolCount) {
+      throw ArchiverException(
+        ArchiverError.invalidFormat,
+        'Huffman table has ${lengths.length} symbols, expected $symbolCount',
+      );
+    }
+  }
+
   static Uint8List encode(List<int> lengths) {
     if (lengths.length > 0xFFFF) {
       throw ArgumentError.value(
