@@ -36,7 +36,7 @@ class BitWriter {
       _current = 0;
       _filled = 0;
     }
-    return Uint8List.fromList(_bytes.takeBytes());
+    return _bytes.takeBytes();
   }
 
   static void _checkBitCount(int bitCount) {

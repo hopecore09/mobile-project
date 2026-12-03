@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:custom_archiver/src/codec/lz77/lz77_decoder.dart';
+import 'package:custom_archiver/src/codec/lz77/lz77_block_writer.dart';
 import 'package:custom_archiver/src/codec/lz77/lz77_encoder.dart';
 import 'package:custom_archiver/src/codec/lz77/lz77_limits.dart';
 import 'package:custom_archiver/src/codec/lz77/lz77_token.dart';
@@ -10,8 +10,6 @@ import 'package:custom_archiver/src/format/block_limits.dart';
 import 'package:test/test.dart';
 
 const _encoder = Lz77Encoder(maxBlockLength: BlockLimits.maxBlockLength);
-const _decoder = Lz77Decoder(maxBlockLength: BlockLimits.maxBlockLength);
-
 Uint8List _random(int length, int seed) {
   final random = Random(seed);
   return Uint8List.fromList(
@@ -29,6 +27,19 @@ Uint8List _text(int length) {
   return Uint8List.fromList(utf8.encode(buffer.toString()).sublist(0, length));
 }
 
+Uint8List _decodeTokens(Iterable<Lz77Token> tokens) {
+  final writer = Lz77BlockWriter(maxBlockLength: BlockLimits.maxBlockLength);
+  for (final token in tokens) {
+    switch (token) {
+      case Lz77Literal(:final byte):
+        writer.writeLiteral(byte);
+      case Lz77Match(:final length, :final offset):
+        writer.copyMatch(length, offset);
+    }
+  }
+  return writer.takeBytes();
+}
+
 List<Lz77Token> _roundTrip(Uint8List data) {
   final tokens = _encoder.encode(data);
   for (final token in tokens) {
@@ -37,7 +48,7 @@ List<Lz77Token> _roundTrip(Uint8List data) {
       expect(token.offset, inInclusiveRange(1, 32768));
     }
   }
-  expect(_decoder.decode(tokens), data);
+  expect(_decodeTokens(tokens), data);
   return tokens;
 }
 
@@ -126,7 +137,7 @@ void main() {
       const Lz77Literal(65),
       const Lz77Match(5, 6),
     ]);
-    expect(_decoder.decode(_encoder.encode(data)), data);
+    expect(_decodeTokens(_encoder.encode(data)), data);
   });
 
   test('encoding is deterministic', () {

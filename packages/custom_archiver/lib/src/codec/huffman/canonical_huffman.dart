@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../api/archiver_error.dart';
 import '../../api/archiver_exception.dart';
 import '../bit/bit_reader.dart';
@@ -8,8 +10,8 @@ class CanonicalHuffman {
   final List<int> lengths;
   final List<int> _codes;
   final int _maxBits;
-  final List<int> _decodeSymbols;
-  final List<int> _decodeLengths;
+  final Uint16List _decodeSymbols;
+  final Uint8List _decodeLengths;
 
   CanonicalHuffman._(
     this.lengths,
@@ -86,8 +88,7 @@ class CanonicalHuffman {
         'Bit stream ended before a Huffman symbol',
       );
     }
-    final peek = available < _maxBits ? available : _maxBits;
-    final key = reader.peekBits(peek) << (_maxBits - peek);
+    final key = reader.lookBits(_maxBits);
     final length = _decodeLengths[key];
     if (length == 0) {
       throw const ArchiverException(
@@ -105,7 +106,7 @@ class CanonicalHuffman {
     return _decodeSymbols[key];
   }
 
-  static (int, List<int>, List<int>) _buildDecodeTable(
+  static (int, Uint16List, Uint8List) _buildDecodeTable(
     List<int> lengths,
     List<int> codes,
   ) {
@@ -114,8 +115,8 @@ class CanonicalHuffman {
       if (length > maxBits) maxBits = length;
     }
     final size = maxBits == 0 ? 0 : 1 << maxBits;
-    final symbols = List<int>.filled(size, 0);
-    final codeLengths = List<int>.filled(size, 0);
+    final symbols = Uint16List(size);
+    final codeLengths = Uint8List(size);
     for (var symbol = 0; symbol < lengths.length; symbol++) {
       final length = lengths[symbol];
       if (length == 0) continue;

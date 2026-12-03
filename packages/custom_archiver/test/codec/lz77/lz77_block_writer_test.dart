@@ -1,11 +1,11 @@
+import 'dart:typed_data';
+
 import 'package:custom_archiver/custom_archiver.dart';
-import 'package:custom_archiver/src/codec/lz77/lz77_decoder.dart';
+import 'package:custom_archiver/src/codec/lz77/lz77_block_writer.dart';
 import 'package:custom_archiver/src/codec/lz77/lz77_limits.dart';
 import 'package:custom_archiver/src/codec/lz77/lz77_token.dart';
 import 'package:custom_archiver/src/format/block_limits.dart';
 import 'package:test/test.dart';
-
-const _decoder = Lz77Decoder(maxBlockLength: BlockLimits.maxBlockLength);
 
 final _invalidFormat = throwsA(
   isA<ArchiverException>().having(
@@ -18,9 +18,25 @@ final _invalidFormat = throwsA(
 List<Lz77Token> _literals(Iterable<int> bytes) =>
     [for (final byte in bytes) Lz77Literal(byte)];
 
+Uint8List _decode(
+  Iterable<Lz77Token> tokens, {
+  int maxBlockLength = BlockLimits.maxBlockLength,
+}) {
+  final writer = Lz77BlockWriter(maxBlockLength: maxBlockLength);
+  for (final token in tokens) {
+    switch (token) {
+      case Lz77Literal(:final byte):
+        writer.writeLiteral(byte);
+      case Lz77Match(:final length, :final offset):
+        writer.copyMatch(length, offset);
+    }
+  }
+  return writer.takeBytes();
+}
+
 void main() {
   test('decodes no tokens to an empty block', () {
-    expect(_decoder.decode(const []), isEmpty);
+    expect(_decode(const []), isEmpty);
   });
 
   test('decodes literals and a back reference', () {
@@ -28,7 +44,7 @@ void main() {
       ..._literals([1, 2, 3]),
       const Lz77Match(3, 3)
     ];
-    expect(_decoder.decode(tokens), [1, 2, 3, 1, 2, 3]);
+    expect(_decode(tokens), [1, 2, 3, 1, 2, 3]);
   });
 
   test('decodes an overlapping match byte by byte', () {
@@ -36,7 +52,7 @@ void main() {
       ..._literals([7, 8]),
       const Lz77Match(5, 2)
     ];
-    expect(_decoder.decode(tokens), [7, 8, 7, 8, 7, 8, 7]);
+    expect(_decode(tokens), [7, 8, 7, 8, 7, 8, 7]);
   });
 
   test('decodes a match at the maximum offset and length', () {
@@ -45,7 +61,7 @@ void main() {
       ..._literals(prefix),
       const Lz77Match(Lz77Limits.maxMatchLength, Lz77Limits.maxOffset),
     ];
-    final decoded = _decoder.decode(tokens);
+    final decoded = _decode(tokens);
     expect(decoded.length, Lz77Limits.maxOffset + Lz77Limits.maxMatchLength);
     expect(
       decoded.sublist(Lz77Limits.maxOffset),
@@ -54,13 +70,15 @@ void main() {
   });
 
   test('honours a smaller block length limit', () {
-    const decoder = Lz77Decoder(maxBlockLength: 4);
-    expect(decoder.decode(_literals([1, 2, 3, 4])), [1, 2, 3, 4]);
+    expect(_decode(_literals([1, 2, 3, 4]), maxBlockLength: 4), [1, 2, 3, 4]);
     expect(
-      () => decoder.decode([
-        ..._literals([1, 2, 3, 4]),
-        const Lz77Literal(5)
-      ]),
+      () => _decode(
+        [
+          ..._literals([1, 2, 3, 4]),
+          const Lz77Literal(5)
+        ],
+        maxBlockLength: 4,
+      ),
       _invalidFormat,
     );
   });
@@ -97,7 +115,7 @@ void main() {
       ],
     };
     cases.forEach((name, tokens) {
-      test(name, () => expect(() => _decoder.decode(tokens), _invalidFormat));
+      test(name, () => expect(() => _decode(tokens), _invalidFormat));
     });
   });
 }

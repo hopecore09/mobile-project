@@ -6,32 +6,40 @@ import '../../api/archiver_exception.dart';
 class BitReader {
   final Uint8List _data;
   var _index = 0;
-  var _current = 0;
-  var _bitsLeft = 0;
+  var _buffer = 0;
+  var _bitCount = 0;
 
   BitReader(this._data);
 
-  int get remainingBitCount => _bitsLeft + 8 * (_data.length - _index);
+  int get remainingBitCount => _bitCount + 8 * (_data.length - _index);
 
   int peekBits(int bitCount) {
     _checkBitCount(bitCount);
     if (bitCount == 0) return 0;
     _ensureBits(bitCount);
-    final savedIndex = _index;
-    final savedCurrent = _current;
-    final savedBitsLeft = _bitsLeft;
-    final value = _takeBits(bitCount);
-    _index = savedIndex;
-    _current = savedCurrent;
-    _bitsLeft = savedBitsLeft;
-    return value;
+    return _peek(bitCount);
+  }
+
+  int lookBits(int bitCount) {
+    _checkBitCount(bitCount);
+    if (bitCount == 0) return 0;
+    final available = remainingBitCount;
+    if (available >= bitCount) {
+      _ensureLoaded(bitCount);
+      return _peek(bitCount);
+    }
+    if (available == 0) return 0;
+    _ensureLoaded(available);
+    return _peek(available) << (bitCount - available);
   }
 
   int readBits(int bitCount) {
     _checkBitCount(bitCount);
     if (bitCount == 0) return 0;
     _ensureBits(bitCount);
-    return _takeBits(bitCount);
+    final value = _peek(bitCount);
+    _consume(bitCount);
+    return value;
   }
 
   void skipBits(int bitCount) {
@@ -39,7 +47,7 @@ class BitReader {
   }
 
   void checkZeroPadding() {
-    if (_bitsLeft > 0 && (_current & ((1 << _bitsLeft) - 1)) != 0) {
+    if (_bitCount > 0 && (_buffer & ((1 << _bitCount) - 1)) != 0) {
       throw const ArchiverException(
         ArchiverError.invalidFormat,
         'Non-zero padding bits after the bit stream',
@@ -54,7 +62,8 @@ class BitReader {
   }
 
   void _ensureBits(int bitCount) {
-    if (remainingBitCount < bitCount) {
+    _ensureLoaded(bitCount);
+    if (_bitCount < bitCount) {
       throw const ArchiverException(
         ArchiverError.truncatedData,
         'Bit stream ended before the code was complete',
@@ -62,23 +71,20 @@ class BitReader {
     }
   }
 
-  int _takeBits(int bitCount) {
-    var result = 0;
-    var remaining = bitCount;
-    while (remaining > 0) {
-      if (_bitsLeft == 0) {
-        _current = _data[_index];
-        _index++;
-        _bitsLeft = 8;
-      }
-      final take = remaining < _bitsLeft ? remaining : _bitsLeft;
-      final shift = _bitsLeft - take;
-      final bits = (_current >> shift) & ((1 << take) - 1);
-      result = (result << take) | bits;
-      _bitsLeft -= take;
-      remaining -= take;
+  void _ensureLoaded(int bitCount) {
+    while (_bitCount < bitCount && _index < _data.length) {
+      _buffer = (_buffer << 8) | _data[_index];
+      _index++;
+      _bitCount += 8;
     }
-    return result;
+  }
+
+  int _peek(int bitCount) =>
+      (_buffer >> (_bitCount - bitCount)) & ((1 << bitCount) - 1);
+
+  void _consume(int bitCount) {
+    _bitCount -= bitCount;
+    _buffer &= (1 << _bitCount) - 1;
   }
 
   static void _checkBitCount(int bitCount) {
