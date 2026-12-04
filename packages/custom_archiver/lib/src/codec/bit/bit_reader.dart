@@ -47,6 +47,12 @@ class BitReader {
   }
 
   void checkZeroPadding() {
+    if (_bitCount >= 8) {
+      throw const ArchiverException(
+        ArchiverError.invalidFormat,
+        'Extra bytes after the bit stream',
+      );
+    }
     if (_bitCount > 0 && (_buffer & ((1 << _bitCount) - 1)) != 0) {
       throw const ArchiverException(
         ArchiverError.invalidFormat,

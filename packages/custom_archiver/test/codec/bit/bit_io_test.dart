@@ -133,6 +133,13 @@ void main() {
       expect(reader.checkZeroPadding, returnsNormally);
     });
 
+    test('rejects a preloaded zero extra byte after short padding', () {
+      final reader = BitReader(Uint8List.fromList([0x80, 0x00]));
+      expect(reader.lookBits(9), 0x100);
+      expect(reader.readBits(2), 2);
+      expect(reader.checkZeroPadding, _invalidFormat);
+    });
+
     test('skipBits advances the cursor', () {
       final reader = BitReader(Uint8List.fromList([0xF0]));
       reader.skipBits(4);
