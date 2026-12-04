@@ -6,13 +6,19 @@ class Crc32 {
 
   static final Uint32List _table = _buildTable();
 
-  static int of(List<int> bytes) {
-    var crc = 0xFFFFFFFF;
+  var _crc = 0xFFFFFFFF;
+
+  static int of(List<int> bytes) => (Crc32()..add(bytes)).value;
+
+  void add(List<int> bytes) {
+    var crc = _crc;
     for (final byte in bytes) {
       crc = _table[(crc ^ byte) & 0xFF] ^ (crc >> 8);
     }
-    return (crc ^ 0xFFFFFFFF) & 0xFFFFFFFF;
+    _crc = crc;
   }
+
+  int get value => (_crc ^ 0xFFFFFFFF) & 0xFFFFFFFF;
 
   static Uint32List _buildTable() {
     final table = Uint32List(256);

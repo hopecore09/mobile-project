@@ -11,3 +11,5 @@ export 'src/api/entry_header.dart';
 export 'src/api/entry_target.dart';
 export 'src/api/entry_type.dart';
 export 'src/api/pack_source.dart';
+export 'src/archive/hpa_packer.dart';
+export 'src/archive/hpa_unpacker.dart';

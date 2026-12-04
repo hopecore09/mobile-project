@@ -11,4 +11,12 @@ void main() {
   test('of an empty input is zero', () {
     expect(Crc32.of(const []), 0);
   });
+
+  test('chunked updates match a single pass', () {
+    final bytes = utf8.encode('123456789');
+    final crc = Crc32()
+      ..add(bytes.sublist(0, 4))
+      ..add(bytes.sublist(4));
+    expect(crc.value, Crc32.checkValue);
+  });
 }
