@@ -1,0 +1,138 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:custom_archiver/custom_archiver.dart';
+import 'package:custom_archiver/src/archive/archive_header.dart';
+import 'package:custom_archiver/src/archive/archive_layout.dart';
+import 'package:custom_archiver/src/archive/archive_writer.dart';
+import 'package:custom_archiver/src/archive/byte_stream_reader.dart';
+import 'package:test/test.dart';
+
+import 'collecting_sink.dart';
+
+final _invalidMagic = throwsA(
+  isA<ArchiverException>().having(
+    (e) => e.code,
+    'code',
+    ArchiverError.invalidMagic,
+  ),
+);
+
+final _unsupportedVersion = throwsA(
+  isA<ArchiverException>().having(
+    (e) => e.code,
+    'code',
+    ArchiverError.unsupportedVersion,
+  ),
+);
+
+final _truncated = throwsA(
+  isA<ArchiverException>().having(
+    (e) => e.code,
+    'code',
+    ArchiverError.truncatedData,
+  ),
+);
+
+void main() {
+  group('ArchiveWriter and ArchiveHeader', () {
+    test('writes a header that parse can read', () async {
+      final sink = CollectingSink();
+      ArchiveWriter(sink)
+        ..writeHeader(entryCount: 3, totalOriginalSize: 0x100000002)
+        ..writeEnd();
+      final bytes = sink.bytes;
+      await sink.close();
+      expect(bytes.sublist(0, 4), ArchiveLayout.magic);
+      expect(bytes[4], 1);
+      final header =
+          ArchiveHeader.parse(bytes.sublist(0, ArchiveLayout.headerSize));
+      expect(header.entryCount, 3);
+      expect(header.totalOriginalSize, 0x100000002);
+      expect(bytes.last, ArchiveLayout.endMarker);
+    });
+
+    test('writes a directory entry and a file entry prefix', () async {
+      final sink = CollectingSink();
+      ArchiveWriter(sink)
+        ..writeHeader(entryCount: 2, totalOriginalSize: 4)
+        ..writeEntryStart(
+          path: 'docs/empty',
+          type: EntryType.directory,
+          originalSize: 0,
+        )
+        ..writeEntryStart(
+          path: 'docs/a.txt',
+          type: EntryType.file,
+          originalSize: 4,
+        )
+        ..writeTerminator()
+        ..writeFileCrc(0)
+        ..writeEnd();
+      final bytes = sink.bytes;
+      await sink.close();
+      expect(bytes[ArchiveLayout.headerSize], ArchiveLayout.entryMarker);
+      final path = utf8.encode('docs/empty');
+      expect(
+        ArchiveLayout.readUint16(bytes, ArchiveLayout.headerSize + 1),
+        path.length,
+      );
+    });
+
+    test('rejects a bad magic and an unsupported version', () {
+      final header = Uint8List(ArchiveLayout.headerSize);
+      expect(() => ArchiveHeader.parse(header), _invalidMagic);
+      header.setAll(0, ArchiveLayout.magic);
+      header[ArchiveLayout.versionOffset] = 2;
+      expect(() => ArchiveHeader.parse(header), _unsupportedVersion);
+    });
+  });
+
+  group('ByteStreamReader', () {
+    test('reads integers across chunk boundaries', () async {
+      final sink = CollectingSink();
+      ArchiveWriter(sink)
+        ..writeHeader(entryCount: 1, totalOriginalSize: 0)
+        ..writeEntryStart(
+          path: 'empty.txt',
+          type: EntryType.file,
+          originalSize: 0,
+        )
+        ..writeTerminator()
+        ..writeFileCrc(0)
+        ..writeEnd();
+      final bytes = sink.bytes;
+      await sink.close();
+      final chunks = [
+        for (var i = 0; i < bytes.length; i++) [bytes[i]],
+      ];
+      final reader = ByteStreamReader(Stream.fromIterable(chunks));
+      final header = ArchiveHeader.parse(
+        await reader.readExactly(ArchiveLayout.headerSize),
+      );
+      expect(header.entryCount, 1);
+      expect(await reader.readByte(), ArchiveLayout.entryMarker);
+      final pathLength = await reader.readUint16();
+      expect(utf8.decode(await reader.readExactly(pathLength)), 'empty.txt');
+      expect(await reader.readByte(), EntryType.file.code);
+      expect(await reader.readUint64(), 0);
+      expect(await reader.peekUint32(), 0);
+      expect(await reader.readUint32(), 0);
+      expect(await reader.readUint32(), 0);
+      expect(await reader.readByte(), ArchiveLayout.endMarker);
+      expect(await reader.hasMore, isFalse);
+      await reader.close();
+    });
+
+    test('throws when the stream is truncated', () async {
+      final reader = ByteStreamReader(
+        Stream.fromIterable([
+          [1, 2],
+        ]),
+      );
+      expect(reader.readExactly(4), _truncated);
+      await reader.close();
+    });
+  });
+}
