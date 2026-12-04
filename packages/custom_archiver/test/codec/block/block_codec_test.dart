@@ -11,6 +11,7 @@ import 'package:custom_archiver/src/codec/huffman/huffman_table_codec.dart';
 import 'package:custom_archiver/src/codec/huffman/canonical_huffman.dart';
 import 'package:custom_archiver/src/codec/bit/bit_writer.dart';
 import 'package:custom_archiver/src/codec/block/block_frame.dart';
+import 'package:custom_archiver/src/codec/block/block_method.dart';
 import 'package:custom_archiver/src/codec/lz77/lz77_limits.dart';
 import 'package:custom_archiver/src/format/block_limits.dart';
 import 'package:test/test.dart';
@@ -83,7 +84,7 @@ Uint8List _compressedLiteralBlock(int byte) {
     ..add(bits.takeBytes());
   return BlockFrame.write(
     originalLength: 1,
-    method: BlockFrame.compressed,
+    method: BlockMethod.compressed,
     crc: Crc32.of([byte]),
     payload: payload.takeBytes(),
   );
@@ -97,7 +98,7 @@ void main() {
 
     test('round-trips a single byte as a stored block', () {
       final decoded = _roundTrip(_bytes([0]));
-      expect(decoded.method, BlockFrame.stored);
+      expect(decoded.method, BlockMethod.stored);
     });
 
     test('round-trips a tiny mix of literals including zero', () {
@@ -107,18 +108,18 @@ void main() {
     test('stores incompressible random data uncompressed', () {
       final original = _random(1024, 1);
       final decoded = _roundTrip(original);
-      expect(decoded.method, BlockFrame.stored);
+      expect(decoded.method, BlockMethod.stored);
     });
 
     test('compresses repeated text', () {
       final original = _text(4096);
       final decoded = _roundTrip(original);
-      expect(decoded.method, BlockFrame.compressed);
+      expect(decoded.method, BlockMethod.compressed);
     });
 
     test('round-trips exactly 64 KiB of text', () {
       final decoded = _roundTrip(_text(BlockLimits.maxBlockLength));
-      expect(decoded.method, BlockFrame.compressed);
+      expect(decoded.method, BlockMethod.compressed);
     });
 
     test('round-trips a match at the maximum length and offset', () {
@@ -128,7 +129,7 @@ void main() {
         ...prefix.sublist(0, 1024),
       ]);
       final decoded = _roundTrip(original);
-      expect(decoded.method, BlockFrame.compressed);
+      expect(decoded.method, BlockMethod.compressed);
     });
 
     test('does not treat a literal as a negative match length', () {
@@ -149,21 +150,39 @@ void main() {
       expect(() => _decoder.decode(encoded), _invalidFormat);
     });
 
-    test('rejects a decoded length that does not match originalLength', () {
+    test('rejects a decoded length shorter than originalLength', () {
       final encoded = _encoder.encode(_text(4096));
-      expect(BlockFrame.read(encoded).method, BlockFrame.compressed);
-      ByteData.sublistView(encoded).setUint32(0, 10, Endian.little);
+      expect(BlockFrame.read(encoded).method, BlockMethod.compressed);
+      ByteData.sublistView(encoded).setUint32(
+        BlockFrame.originalLengthOffset,
+        5000,
+        Endian.little,
+      );
       expect(() => _decoder.decode(encoded), _sizeMismatch);
+    });
+
+    test('rejects a decoded length longer than originalLength', () {
+      final encoded = _encoder.encode(_text(4096));
+      expect(BlockFrame.read(encoded).method, BlockMethod.compressed);
+      ByteData.sublistView(encoded).setUint32(
+        BlockFrame.originalLengthOffset,
+        10,
+        Endian.little,
+      );
+      expect(() => _decoder.decode(encoded), _invalidFormat);
     });
 
     test('rejects an extra byte after the Huffman bit stream', () {
       final encoded = _compressedLiteralBlock(65);
       final frame = BlockFrame.read(encoded);
-      expect(frame.method, BlockFrame.compressed);
+      expect(frame.method, BlockMethod.compressed);
       final padded = Uint8List(encoded.length + 1)
         ..setRange(0, encoded.length, encoded);
-      ByteData.sublistView(padded)
-          .setUint32(4, frame.storedLength + 1, Endian.little);
+      ByteData.sublistView(padded).setUint32(
+        BlockFrame.storedLengthOffset,
+        frame.storedLength + 1,
+        Endian.little,
+      );
       expect(() => _decoder.decode(padded), _invalidFormat);
     });
 
@@ -176,8 +195,12 @@ void main() {
 
     test('rejects a stored block whose lengths disagree', () {
       final encoded = _encoder.encode(_random(32, 8));
-      expect(BlockFrame.read(encoded).method, BlockFrame.stored);
-      ByteData.sublistView(encoded).setUint32(0, 31, Endian.little);
+      expect(BlockFrame.read(encoded).method, BlockMethod.stored);
+      ByteData.sublistView(encoded).setUint32(
+        BlockFrame.originalLengthOffset,
+        31,
+        Endian.little,
+      );
       expect(() => _decoder.decode(encoded), _invalidFormat);
     });
   });

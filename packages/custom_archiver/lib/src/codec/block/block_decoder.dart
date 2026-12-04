@@ -8,11 +8,12 @@ import '../huffman/huffman_alphabets.dart';
 import '../huffman/huffman_table_codec.dart';
 import '../lz77/lz77_block_writer.dart';
 import 'block_frame.dart';
+import 'block_method.dart';
 
 class DecodedBlock {
   final Uint8List bytes;
   final int bytesRead;
-  final int method;
+  final BlockMethod method;
 
   const DecodedBlock({
     required this.bytes,
@@ -35,12 +36,8 @@ class BlockDecoder {
       );
     }
     final restored = switch (frame.method) {
-      BlockFrame.stored => _decodeStored(frame),
-      BlockFrame.compressed => _decodeCompressed(frame),
-      _ => throw ArchiverException(
-          ArchiverError.invalidFormat,
-          'Unknown block method ${frame.method}',
-        ),
+      BlockMethod.stored => _decodeStored(frame),
+      BlockMethod.compressed => _decodeCompressed(frame),
     };
     if (restored.length != frame.originalLength) {
       throw ArchiverException(
@@ -79,7 +76,7 @@ class BlockDecoder {
     final dist = HuffmanTableCodec.decodeDist(frame.payload, offset: offset);
     offset += dist.bytesRead;
     final bits = BitReader(Uint8List.sublistView(frame.payload, offset));
-    final writer = Lz77BlockWriter(maxBlockLength: maxBlockLength);
+    final writer = Lz77BlockWriter(maxBlockLength: frame.originalLength);
     while (true) {
       final symbol = litLen.table.decode(bits);
       if (symbol == LitLenAlphabet.endOfBlock) {
