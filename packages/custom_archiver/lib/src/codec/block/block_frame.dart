@@ -4,19 +4,54 @@ import '../../api/archiver_error.dart';
 import '../../api/archiver_exception.dart';
 import 'block_method.dart';
 
-class ParsedBlock {
+class BlockHeader {
   final int originalLength;
   final int storedLength;
   final BlockMethod method;
   final int crc;
-  final Uint8List payload;
-  final int bytesRead;
 
-  const ParsedBlock({
+  const BlockHeader({
     required this.originalLength,
     required this.storedLength,
     required this.method,
     required this.crc,
+  });
+
+  void validate(int maxBlockLength) {
+    if (originalLength < 1 || originalLength > maxBlockLength) {
+      throw ArchiverException(
+        ArchiverError.invalidFormat,
+        'Block originalLength $originalLength is out of range',
+      );
+    }
+    switch (method) {
+      case BlockMethod.stored:
+        if (storedLength != originalLength) {
+          throw const ArchiverException(
+            ArchiverError.invalidFormat,
+            'Stored block length does not match originalLength',
+          );
+        }
+      case BlockMethod.compressed:
+        if (storedLength > originalLength) {
+          throw const ArchiverException(
+            ArchiverError.invalidFormat,
+            'Compressed block is larger than its original data',
+          );
+        }
+    }
+  }
+}
+
+class ParsedBlock extends BlockHeader {
+  final Uint8List payload;
+  final int bytesRead;
+
+  const ParsedBlock({
+    required super.originalLength,
+    required super.storedLength,
+    required super.method,
+    required super.crc,
     required this.payload,
     required this.bytesRead,
   });
@@ -45,7 +80,7 @@ abstract final class BlockFrame {
     return bytes;
   }
 
-  static ParsedBlock read(Uint8List data, {int offset = 0}) {
+  static BlockHeader readHeader(Uint8List data, {int offset = 0}) {
     if (offset + headerSize > data.length) {
       throw const ArchiverException(
         ArchiverError.truncatedData,
@@ -53,13 +88,23 @@ abstract final class BlockFrame {
       );
     }
     final header = ByteData.sublistView(data, offset, offset + headerSize);
-    final originalLength =
-        header.getUint32(originalLengthOffset, Endian.little);
-    final storedLength = header.getUint32(storedLengthOffset, Endian.little);
-    final method = BlockMethod.fromCode(data[offset + methodOffset]);
-    final crc = header.getUint32(crcOffset, Endian.little);
+    return BlockHeader(
+      originalLength: header.getUint32(originalLengthOffset, Endian.little),
+      storedLength: header.getUint32(storedLengthOffset, Endian.little),
+      method: BlockMethod.fromCode(data[offset + methodOffset]),
+      crc: header.getUint32(crcOffset, Endian.little),
+    );
+  }
+
+  static ParsedBlock read(
+    Uint8List data, {
+    int offset = 0,
+    int? maxBlockLength,
+  }) {
+    final header = readHeader(data, offset: offset);
+    if (maxBlockLength != null) header.validate(maxBlockLength);
     final payloadStart = offset + headerSize;
-    final payloadEnd = payloadStart + storedLength;
+    final payloadEnd = payloadStart + header.storedLength;
     if (payloadEnd > data.length) {
       throw const ArchiverException(
         ArchiverError.truncatedData,
@@ -67,12 +112,12 @@ abstract final class BlockFrame {
       );
     }
     return ParsedBlock(
-      originalLength: originalLength,
-      storedLength: storedLength,
-      method: method,
-      crc: crc,
+      originalLength: header.originalLength,
+      storedLength: header.storedLength,
+      method: header.method,
+      crc: header.crc,
       payload: Uint8List.sublistView(data, payloadStart, payloadEnd),
-      bytesRead: headerSize + storedLength,
+      bytesRead: headerSize + header.storedLength,
     );
   }
 }

@@ -70,22 +70,33 @@ DecodedBlock _roundTrip(Uint8List original) {
   return decoded;
 }
 
-Uint8List _compressedLiteralBlock(int byte) {
+const _runLength = 1 + 2 * Lz77Limits.maxMatchLength;
+
+Uint8List _compressedRunBlock(int byte) {
   final lengths = List<int>.filled(LitLenAlphabet.size, 0);
+  final matchSymbol = LitLenAlphabet.symbolForLength(Lz77Limits.maxMatchLength);
   lengths[byte] = 1;
-  lengths[LitLenAlphabet.endOfBlock] = 1;
+  lengths[LitLenAlphabet.endOfBlock] = 2;
+  lengths[matchSymbol] = 2;
   final litLen = CanonicalHuffman.fromLengths(lengths);
-  final bits = BitWriter()
-    ..writeBits(litLen.codeOf(byte), 1)
-    ..writeBits(litLen.codeOf(LitLenAlphabet.endOfBlock), 1);
+  final distLengths = List<int>.filled(DistAlphabet.size, 0);
+  distLengths[0] = 1;
+  final dist = CanonicalHuffman.fromLengths(distLengths);
+  final bits = BitWriter()..writeBits(litLen.codeOf(byte), 1);
+  for (var i = 0; i < 2; i++) {
+    bits
+      ..writeBits(litLen.codeOf(matchSymbol), 2)
+      ..writeBits(dist.codeOf(0), 1);
+  }
+  bits.writeBits(litLen.codeOf(LitLenAlphabet.endOfBlock), 2);
   final payload = BytesBuilder(copy: false)
     ..add(HuffmanTableCodec.encodeLitLen(lengths))
-    ..add(HuffmanTableCodec.encodeDist(List.filled(DistAlphabet.size, 0)))
+    ..add(HuffmanTableCodec.encodeDist(distLengths))
     ..add(bits.takeBytes());
   return BlockFrame.write(
-    originalLength: 1,
+    originalLength: _runLength,
     method: BlockMethod.compressed,
-    crc: Crc32.of([byte]),
+    crc: Crc32.of(List<int>.filled(_runLength, byte)),
     payload: payload.takeBytes(),
   );
 }
@@ -166,14 +177,36 @@ void main() {
       expect(BlockFrame.read(encoded).method, BlockMethod.compressed);
       ByteData.sublistView(encoded).setUint32(
         BlockFrame.originalLengthOffset,
-        10,
+        BlockFrame.read(encoded).storedLength,
+        Endian.little,
+      );
+      expect(() => _decoder.decode(encoded), _invalidFormat);
+    });
+
+    test('rejects a compressed block larger than its original data', () {
+      final encoded = _encoder.encode(_text(4096));
+      final frame = BlockFrame.read(encoded);
+      expect(frame.method, BlockMethod.compressed);
+      ByteData.sublistView(encoded).setUint32(
+        BlockFrame.originalLengthOffset,
+        frame.storedLength - 1,
+        Endian.little,
+      );
+      expect(() => _decoder.decode(encoded), _invalidFormat);
+    });
+
+    test('rejects a huge storedLength before looking at the payload', () {
+      final encoded = _encoder.encode(_text(4096));
+      ByteData.sublistView(encoded).setUint32(
+        BlockFrame.storedLengthOffset,
+        0xFFFFFFFF,
         Endian.little,
       );
       expect(() => _decoder.decode(encoded), _invalidFormat);
     });
 
     test('rejects an extra byte after the Huffman bit stream', () {
-      final encoded = _compressedLiteralBlock(65);
+      final encoded = _compressedRunBlock(65);
       final frame = BlockFrame.read(encoded);
       expect(frame.method, BlockMethod.compressed);
       final padded = Uint8List(encoded.length + 1)
@@ -187,8 +220,8 @@ void main() {
     });
 
     test('rejects a non-zero padding tail after EOB', () {
-      final encoded = _compressedLiteralBlock(65);
-      expect(_decoder.decode(encoded).bytes, [65]);
+      final encoded = _compressedRunBlock(65);
+      expect(_decoder.decode(encoded).bytes, List<int>.filled(_runLength, 65));
       encoded[encoded.length - 1] |= 0x01;
       expect(() => _decoder.decode(encoded), _invalidFormat);
     });

@@ -3,6 +3,8 @@ import 'dart:typed_data';
 import 'package:custom_archiver/custom_archiver.dart';
 import 'package:custom_archiver/src/archive/archive_layout.dart';
 import 'package:custom_archiver/src/archive/archive_writer.dart';
+import 'package:custom_archiver/src/codec/block/block_frame.dart';
+import 'package:custom_archiver/src/codec/block/block_method.dart';
 import 'package:custom_archiver/src/format/block_limits.dart';
 import 'package:test/test.dart';
 
@@ -98,6 +100,9 @@ void _setUint64(Uint8List bytes, int offset, int value) {
     remaining >>= 8;
   }
 }
+
+int _blockHeaderOffset(String path) =>
+    ArchiveLayout.headerSize + 1 + 2 + path.length + 1 + 8;
 
 void main() {
   group('HpaPacker and HpaUnpacker', () {
@@ -272,6 +277,51 @@ void main() {
           _unpacker.unpack(Stream.value(bytes), target), _crcMismatch);
       expect(target.abortCount, 1);
       await target.dispose();
+    });
+
+    group('block header validation before the payload', () {
+      const path = 'a.txt';
+      final blockOffset = _blockHeaderOffset(path);
+
+      Future<Uint8List> packed(int length) =>
+          _pack([MemoryFileSource(path, List.filled(length, 7))]);
+
+      test('rejects a storedLength of 0xFFFFFFFF without reading it', () async {
+        final bytes = await packed(4096);
+        _setUint32(
+            bytes, blockOffset + BlockFrame.storedLengthOffset, 0xFFFFFFFF);
+        final target = MemoryEntryTarget();
+        await expectLater(
+            _unpacker.unpack(Stream.value(bytes), target), _invalidFormat);
+        expect(target.abortCount, 1);
+        await target.dispose();
+      });
+
+      test('rejects a compressed block larger than its original data',
+          () async {
+        final bytes = await packed(4096);
+        expect(bytes[blockOffset + BlockFrame.methodOffset],
+            BlockMethod.compressed.code);
+        _setUint32(bytes, blockOffset + BlockFrame.storedLengthOffset, 5000);
+        await expectLater(_unpack(bytes), _invalidFormat);
+      });
+
+      test('rejects a stored block whose lengths differ', () async {
+        final bytes = await packed(10);
+        expect(bytes[blockOffset + BlockFrame.methodOffset],
+            BlockMethod.stored.code);
+        _setUint32(bytes, blockOffset + BlockFrame.storedLengthOffset, 11);
+        await expectLater(_unpack(bytes), _invalidFormat);
+      });
+
+      test('rejects an originalLength above maxBlockLength', () async {
+        final bytes = await packed(4096);
+        await expectLater(
+          const HpaUnpacker(maxBlockLength: 1024)
+              .unpack(Stream.value(bytes), MemoryEntryTarget()),
+          _invalidFormat,
+        );
+      });
     });
   });
 }

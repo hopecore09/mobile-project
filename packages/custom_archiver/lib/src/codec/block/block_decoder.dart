@@ -28,15 +28,13 @@ class BlockDecoder {
   const BlockDecoder({required this.maxBlockLength});
 
   DecodedBlock decode(Uint8List data, {int offset = 0}) {
-    final frame = BlockFrame.read(data, offset: offset);
-    if (frame.originalLength < 1 || frame.originalLength > maxBlockLength) {
-      throw ArchiverException(
-        ArchiverError.invalidFormat,
-        'Block originalLength ${frame.originalLength} is out of range',
-      );
-    }
+    final frame = BlockFrame.read(
+      data,
+      offset: offset,
+      maxBlockLength: maxBlockLength,
+    );
     final restored = switch (frame.method) {
-      BlockMethod.stored => _decodeStored(frame),
+      BlockMethod.stored => Uint8List.fromList(frame.payload),
       BlockMethod.compressed => _decodeCompressed(frame),
     };
     if (restored.length != frame.originalLength) {
@@ -56,16 +54,6 @@ class BlockDecoder {
       bytesRead: frame.bytesRead,
       method: frame.method,
     );
-  }
-
-  Uint8List _decodeStored(ParsedBlock frame) {
-    if (frame.storedLength != frame.originalLength) {
-      throw const ArchiverException(
-        ArchiverError.invalidFormat,
-        'Stored block length does not match originalLength',
-      );
-    }
-    return Uint8List.fromList(frame.payload);
   }
 
   Uint8List _decodeCompressed(ParsedBlock frame) {

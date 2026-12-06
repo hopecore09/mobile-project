@@ -128,11 +128,9 @@ class HpaUnpacker implements ArchiveUnpacker {
             break;
           }
           final blockHeader = await reader.readExactly(BlockFrame.headerSize);
-          final storedLength = ArchiveLayout.readUint32(
-            blockHeader,
-            BlockFrame.storedLengthOffset,
-          );
-          final payload = await reader.readExactly(storedLength);
+          final blockInfo = BlockFrame.readHeader(blockHeader);
+          blockInfo.validate(maxBlockLength);
+          final payload = await reader.readExactly(blockInfo.storedLength);
           final framed = Uint8List(blockHeader.length + payload.length)
             ..setRange(0, blockHeader.length, blockHeader)
             ..setRange(blockHeader.length, blockHeader.length + payload.length,
