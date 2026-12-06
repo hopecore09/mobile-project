@@ -35,9 +35,7 @@ class MemoryEntryTarget implements EntryTarget {
     if (sink != null) {
       try {
         await sink.close();
-      } on Object catch (ignored) {
-        final _ = ignored.runtimeType;
-      }
+      } on Object catch (_) {}
     }
     files.remove(header.path);
     final error = abortError;

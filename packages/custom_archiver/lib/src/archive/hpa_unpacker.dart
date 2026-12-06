@@ -100,8 +100,6 @@ class HpaUnpacker implements ArchiveUnpacker {
   ) async {
     try {
       await target.abort(entry);
-    } on Object catch (ignored) {
-      final _ = ignored.runtimeType;
-    }
+    } on Object catch (_) {}
   }
 }
