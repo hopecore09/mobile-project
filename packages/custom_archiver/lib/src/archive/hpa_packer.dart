@@ -117,7 +117,7 @@ class HpaPacker implements ArchivePacker {
         offset += take;
         if (filled == maxBlockLength) {
           cancellationToken?.throwIfCancelled();
-          _writeBlock(writer, encoder, crc, buffer, filled);
+          await _writeBlock(writer, encoder, crc, buffer, filled);
           onBlock(filled);
           filled = 0;
         }
@@ -125,22 +125,23 @@ class HpaPacker implements ArchivePacker {
     }
     if (filled > 0) {
       cancellationToken?.throwIfCancelled();
-      _writeBlock(writer, encoder, crc, buffer, filled);
+      await _writeBlock(writer, encoder, crc, buffer, filled);
       onBlock(filled);
     }
     writer.writeTerminator();
     writer.writeFileCrc(crc.value);
   }
 
-  void _writeBlock(
+  Future<void> _writeBlock(
     ArchiveWriter writer,
     BlockEncoder encoder,
     Crc32 crc,
     Uint8List buffer,
     int length,
-  ) {
-    final block = Uint8List.fromList(buffer.sublist(0, length));
+  ) async {
+    final block = Uint8List.sublistView(buffer, 0, length);
     crc.add(block);
     writer.writeBlock(encoder.encode(block));
+    await writer.flush();
   }
 }

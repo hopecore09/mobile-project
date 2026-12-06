@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import '../api/entry_type.dart';
@@ -9,6 +10,11 @@ class ArchiveWriter {
   final StreamSink<List<int>> _output;
 
   ArchiveWriter(this._output);
+
+  Future<void> flush() {
+    final output = _output;
+    return output is IOSink ? output.flush() : Future<void>.value();
+  }
 
   void writeHeader({
     required int entryCount,
