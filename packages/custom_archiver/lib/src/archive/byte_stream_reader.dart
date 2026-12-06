@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:typed_data';
 
 import '../api/archiver_error.dart';
@@ -10,30 +11,25 @@ class ByteStreamReader {
   List<int> _chunk = const [];
   var _index = 0;
   var _ended = false;
-  final List<int> _unread = [];
 
   ByteStreamReader(Stream<List<int>> input) : _chunks = StreamIterator(input);
 
+  int get _available => _chunk.length - _index;
+
   Future<int> readByte() async {
-    if (_unread.isNotEmpty) return _unread.removeAt(0);
-    while (_index >= _chunk.length) {
-      if (_ended || !await _chunks.moveNext()) {
-        _ended = true;
-        throw const ArchiverException(
-          ArchiverError.truncatedData,
-          'Archive ended before all bytes were read',
-        );
-      }
-      _chunk = _chunks.current;
-      _index = 0;
-    }
+    if (_available == 0) await _advance();
     return _chunk[_index++];
   }
 
   Future<Uint8List> readExactly(int length) async {
     final bytes = Uint8List(length);
-    for (var i = 0; i < length; i++) {
-      bytes[i] = await readByte();
+    var filled = 0;
+    while (filled < length) {
+      if (_available == 0) await _advance();
+      final count = min(length - filled, _available);
+      bytes.setRange(filled, filled + count, _chunk, _index);
+      filled += count;
+      _index += count;
     }
     return bytes;
   }
@@ -54,24 +50,54 @@ class ByteStreamReader {
   }
 
   Future<int> peekUint32() async {
-    final bytes = await readExactly(4);
-    _unread.addAll(bytes);
-    return ArchiveLayout.readUint32(bytes, 0);
+    if (_available < 4) await _gather(4);
+    return ArchiveLayout.readUint32(_chunk, _index);
   }
 
   Future<bool> get hasMore async {
-    if (_unread.isNotEmpty) return true;
-    while (true) {
-      if (_index < _chunk.length) return true;
-      if (_ended) return false;
-      if (!await _chunks.moveNext()) {
-        _ended = true;
-        return false;
-      }
-      _chunk = _chunks.current;
-      _index = 0;
+    while (_available == 0) {
+      if (!await _moveNext()) return false;
     }
+    return true;
   }
 
   Future<void> close() => _chunks.cancel();
+
+  Future<void> _advance() async {
+    while (_available == 0) {
+      if (!await _moveNext()) {
+        throw const ArchiverException(
+          ArchiverError.truncatedData,
+          'Archive ended before all bytes were read',
+        );
+      }
+    }
+  }
+
+  Future<bool> _moveNext() async {
+    if (_ended || !await _chunks.moveNext()) {
+      _ended = true;
+      return false;
+    }
+    _chunk = _chunks.current;
+    _index = 0;
+    return true;
+  }
+
+  Future<void> _gather(int count) async {
+    final merged = BytesBuilder()..add(_chunk.sublist(_index));
+    while (merged.length < count) {
+      if (!await _moveNext()) {
+        _chunk = merged.takeBytes();
+        _index = 0;
+        throw const ArchiverException(
+          ArchiverError.truncatedData,
+          'Archive ended before all bytes were read',
+        );
+      }
+      merged.add(_chunk);
+    }
+    _chunk = merged.takeBytes();
+    _index = 0;
+  }
 }

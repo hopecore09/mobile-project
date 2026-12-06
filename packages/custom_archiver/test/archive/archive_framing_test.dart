@@ -162,6 +162,76 @@ void main() {
       await reader.close();
     });
 
+    test('reads a range spanning several chunks and empty chunks', () async {
+      final reader = ByteStreamReader(
+        Stream.fromIterable([
+          [1, 2, 3],
+          <int>[],
+          [4],
+          [5, 6, 7, 8, 9],
+        ]),
+      );
+      expect(await reader.readByte(), 1);
+      expect(await reader.readExactly(6), [2, 3, 4, 5, 6, 7]);
+      expect(await reader.readExactly(2), [8, 9]);
+      expect(await reader.hasMore, isFalse);
+      await reader.close();
+    });
+
+    test('reads a large range spread over many chunks', () async {
+      final data = Uint8List.fromList(
+        List<int>.generate(300000, (i) => (i * 31) & 0xFF),
+      );
+      final chunks = [
+        for (var i = 0; i < data.length; i += 4096)
+          data.sublist(i, i + 4096 > data.length ? data.length : i + 4096),
+      ];
+      final reader = ByteStreamReader(Stream.fromIterable(chunks));
+      expect(await reader.readExactly(data.length), data);
+      expect(await reader.hasMore, isFalse);
+      await reader.close();
+    });
+
+    test('peeks a uint32 across chunks without consuming it', () async {
+      final reader = ByteStreamReader(
+        Stream.fromIterable([
+          [9],
+          [0x78, 0x56],
+          <int>[],
+          [0x34, 0x12],
+          [7],
+        ]),
+      );
+      expect(await reader.readByte(), 9);
+      expect(await reader.peekUint32(), 0x12345678);
+      expect(await reader.peekUint32(), 0x12345678);
+      expect(await reader.readUint32(), 0x12345678);
+      expect(await reader.readByte(), 7);
+      expect(await reader.hasMore, isFalse);
+      await reader.close();
+    });
+
+    test('peeks inside a single chunk and keeps the rest readable', () async {
+      final reader = ByteStreamReader(
+        Stream.value([1, 0, 0, 0, 2, 0, 0, 0]),
+      );
+      expect(await reader.peekUint32(), 1);
+      expect(await reader.readUint32(), 1);
+      expect(await reader.readUint32(), 2);
+      await reader.close();
+    });
+
+    test('throws when peeking past the end', () async {
+      final reader = ByteStreamReader(
+        Stream.fromIterable([
+          [1],
+          [2],
+        ]),
+      );
+      await expectLater(reader.peekUint32(), _truncated);
+      await reader.close();
+    });
+
     test('throws when the stream is truncated', () async {
       final reader = ByteStreamReader(
         Stream.fromIterable([
