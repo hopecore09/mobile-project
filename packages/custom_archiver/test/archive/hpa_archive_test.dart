@@ -266,6 +266,30 @@ void main() {
       await target.dispose();
     });
 
+    test('does not abort when onProgress throws after the file is closed',
+        () async {
+      final bytes = await _pack([
+        MemoryFileSource('a.txt', [1, 2, 3])
+      ]);
+      final target = MemoryEntryTarget();
+      final error = StateError('late progress failure');
+      var calls = 0;
+      await expectLater(
+        _unpacker.unpack(
+          Stream.value(bytes),
+          target,
+          onProgress: (progress) {
+            calls++;
+            if (progress.entriesCompleted == 1) throw error;
+          },
+        ),
+        throwsA(same(error)),
+      );
+      expect(calls, 2);
+      expect(target.abortCount, 0);
+      await target.dispose();
+    });
+
     test('keeps the original error when abort throws', () async {
       final bytes = await _pack([
         MemoryFileSource('a.txt', [1, 2, 3, 4])
