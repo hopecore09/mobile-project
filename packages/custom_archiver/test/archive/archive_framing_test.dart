@@ -27,6 +27,14 @@ final _unsupportedVersion = throwsA(
   ),
 );
 
+final _invalidFormat = throwsA(
+  isA<ArchiverException>().having(
+    (e) => e.code,
+    'code',
+    ArchiverError.invalidFormat,
+  ),
+);
+
 final _truncated = throwsA(
   isA<ArchiverException>().having(
     (e) => e.code,
@@ -89,6 +97,28 @@ void main() {
     });
   });
 
+  group('ArchiveLayout.readUint64', () {
+    test('reads the largest supported value', () {
+      final bytes = ArchiveLayout.uint64(0x7FFFFFFFFFFFFFFF);
+      expect(ArchiveLayout.readUint64(bytes, 0), 0x7FFFFFFFFFFFFFFF);
+    });
+
+    test('rejects values with the top bit set', () {
+      final bytes = Uint8List(8)..[7] = 0x80;
+      expect(() => ArchiveLayout.readUint64(bytes, 0), _invalidFormat);
+      final all = Uint8List.fromList(List.filled(8, 0xFF));
+      expect(() => ArchiveLayout.readUint64(all, 0), _invalidFormat);
+    });
+
+    test('rejects a negative totalOriginalSize in the archive header', () {
+      final header = Uint8List(ArchiveLayout.headerSize)
+        ..setAll(0, ArchiveLayout.magic);
+      header[ArchiveLayout.versionOffset] = ArchiveLayout.version;
+      header[ArchiveLayout.totalOriginalSizeOffset + 7] = 0x80;
+      expect(() => ArchiveHeader.parse(header), _invalidFormat);
+    });
+  });
+
   group('ByteStreamReader', () {
     test('reads integers across chunk boundaries', () async {
       final sink = CollectingSink();
@@ -122,6 +152,13 @@ void main() {
       expect(await reader.readUint32(), 0);
       expect(await reader.readByte(), ArchiveLayout.endMarker);
       expect(await reader.hasMore, isFalse);
+      await reader.close();
+    });
+
+    test('rejects a negative uint64', () async {
+      final bytes = Uint8List(8)..[7] = 0x80;
+      final reader = ByteStreamReader(Stream.value(bytes));
+      await expectLater(reader.readUint64(), _invalidFormat);
       await reader.close();
     });
 

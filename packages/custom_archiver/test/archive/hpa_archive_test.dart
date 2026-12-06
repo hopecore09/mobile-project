@@ -323,5 +323,41 @@ void main() {
         );
       });
     });
+
+    group('uint64 sizes with the top bit set', () {
+      test('rejects a negative totalOriginalSize before create', () async {
+        final bytes = await _pack([
+          MemoryFileSource('a.txt', [1])
+        ]);
+        bytes[ArchiveLayout.totalOriginalSizeOffset + 7] = 0x80;
+        final target = MemoryEntryTarget();
+        await expectLater(
+            _unpacker.unpack(Stream.value(bytes), target), _invalidFormat);
+        expect(target.createCount, 0);
+        await target.dispose();
+      });
+
+      test('rejects a negative file originalSize before create', () async {
+        final bytes = await _pack([
+          MemoryFileSource('a.txt', [1])
+        ]);
+        bytes[_blockHeaderOffset('a.txt') - 1] = 0x80;
+        final target = MemoryEntryTarget();
+        await expectLater(
+            _unpacker.unpack(Stream.value(bytes), target), _invalidFormat);
+        expect(target.createCount, 0);
+        await target.dispose();
+      });
+
+      test('rejects a negative directory originalSize', () async {
+        final bytes = await _pack([const DirectorySource('d')]);
+        bytes[ArchiveLayout.headerSize + 1 + 2 + 1 + 1 + 7] = 0x80;
+        final target = MemoryEntryTarget();
+        await expectLater(
+            _unpacker.unpack(Stream.value(bytes), target), _invalidFormat);
+        expect(target.createDirectoryCount, 0);
+        await target.dispose();
+      });
+    });
   });
 }

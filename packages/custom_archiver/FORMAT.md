@@ -11,6 +11,8 @@
 | entryCount        | 4      | число записей (файлов и папок), uint32           |
 | totalOriginalSize | 8      | сумма `originalSize` всех записей, uint64        |
 
+Размеры `totalOriginalSize` и `originalSize` — uint64, но значения от `2^63` и выше не поддерживаются: распаковщик отвечает на них `ArchiverException` с `invalidFormat` сразу при чтении поля, до любых проверок суммы.
+
 Упаковщик знает оба значения заранее из списка источников: `entryCount` — их количество, `totalOriginalSize` — сумма `FileSource.length`. Папки входят в `entryCount` и дают `0` в `totalOriginalSize`.
 
 Распаковщик проверяет заголовок по мере чтения:
@@ -237,7 +239,7 @@ LitLen table | Dist table | битовый поток
 | `crcMismatch`        | не совпал `blockCrc32` или `crc32` файла                           |
 | `unsafePath`         | путь нарушает правила из «Пути записей»                            |
 | `sizeMismatch`       | сумма `originalLength` блоков не равна `originalSize`; при упаковке поток источника длиннее или короче `FileSource.length`; сумма `originalSize` записей не равна `totalOriginalSize` |
-| `invalidFormat`      | прочие нарушения: конфликт путей (см. «Конфликты путей»), число записей не равно `entryCount`, неизвестный `marker`, `entryType` или `method`, неверная таблица Хаффмана, ненулевое дополнение таблицы длин или битового потока, `originalSize ≠ 0` у папки и т. п. |
+| `invalidFormat`      | прочие нарушения: конфликт путей (см. «Конфликты путей»), число записей не равно `entryCount`, `totalOriginalSize` или `originalSize` не меньше `2^63`, неизвестный `marker`, `entryType` или `method`, неверная таблица Хаффмана, ненулевое дополнение таблицы длин или битового потока, `originalSize ≠ 0` у папки и т. п. |
 | `cancelled`          | операция отменена через токен отмены                               |
 
 Ошибки ввода-вывода из потоков и sink'ов вызывающего кода не перехватываются общим `catch`: они пробрасываются как есть или заворачиваются в `ArchiverException` только с исходной ошибкой в `cause`.

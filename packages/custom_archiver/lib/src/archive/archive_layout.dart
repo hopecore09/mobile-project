@@ -1,5 +1,8 @@
 import 'dart:typed_data';
 
+import '../api/archiver_error.dart';
+import '../api/archiver_exception.dart';
+
 abstract final class ArchiveLayout {
   static const List<int> magic = [0x48, 0x50, 0x41, 0x31];
   static const int version = 1;
@@ -60,6 +63,12 @@ abstract final class ArchiveLayout {
     var value = 0;
     for (var i = 7; i >= 0; i--) {
       value = (value << 8) | bytes[offset + i];
+    }
+    if (value < 0) {
+      throw const ArchiverException(
+        ArchiverError.invalidFormat,
+        'Size field exceeds the supported maximum of 2^63 - 1',
+      );
     }
     return value;
   }
