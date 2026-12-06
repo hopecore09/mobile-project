@@ -33,38 +33,48 @@ class BlockDecoder {
       offset: offset,
       maxBlockLength: maxBlockLength,
     );
-    final restored = switch (frame.method) {
-      BlockMethod.stored => Uint8List.fromList(frame.payload),
-      BlockMethod.compressed => _decodeCompressed(frame),
-    };
-    if (restored.length != frame.originalLength) {
-      throw ArchiverException(
-        ArchiverError.sizeMismatch,
-        'Decoded ${restored.length} bytes, expected ${frame.originalLength}',
-      );
-    }
-    if (Crc32.of(restored) != frame.crc) {
-      throw const ArchiverException(
-        ArchiverError.crcMismatch,
-        'Block CRC-32 does not match the restored data',
-      );
-    }
     return DecodedBlock(
-      bytes: restored,
+      bytes: decodePayload(frame, frame.payload),
       bytesRead: frame.bytesRead,
       method: frame.method,
     );
   }
 
-  Uint8List _decodeCompressed(ParsedBlock frame) {
+  Uint8List decodePayload(BlockHeader header, Uint8List payload) {
+    header.validate(maxBlockLength);
+    if (payload.length != header.storedLength) {
+      throw const ArchiverException(
+        ArchiverError.invalidFormat,
+        'Block payload does not match storedLength',
+      );
+    }
+    final restored = switch (header.method) {
+      BlockMethod.stored => payload,
+      BlockMethod.compressed => _decodeCompressed(header, payload),
+    };
+    if (restored.length != header.originalLength) {
+      throw ArchiverException(
+        ArchiverError.sizeMismatch,
+        'Decoded ${restored.length} bytes, expected ${header.originalLength}',
+      );
+    }
+    if (Crc32.of(restored) != header.crc) {
+      throw const ArchiverException(
+        ArchiverError.crcMismatch,
+        'Block CRC-32 does not match the restored data',
+      );
+    }
+    return restored;
+  }
+
+  Uint8List _decodeCompressed(BlockHeader header, Uint8List payload) {
     var offset = 0;
-    final litLen =
-        HuffmanTableCodec.decodeLitLen(frame.payload, offset: offset);
+    final litLen = HuffmanTableCodec.decodeLitLen(payload, offset: offset);
     offset += litLen.bytesRead;
-    final dist = HuffmanTableCodec.decodeDist(frame.payload, offset: offset);
+    final dist = HuffmanTableCodec.decodeDist(payload, offset: offset);
     offset += dist.bytesRead;
-    final bits = BitReader(Uint8List.sublistView(frame.payload, offset));
-    final writer = Lz77BlockWriter(maxBlockLength: frame.originalLength);
+    final bits = BitReader(Uint8List.sublistView(payload, offset));
+    final writer = Lz77BlockWriter(maxBlockLength: header.originalLength);
     while (true) {
       final symbol = litLen.table.decode(bits);
       if (symbol == LitLenAlphabet.endOfBlock) {

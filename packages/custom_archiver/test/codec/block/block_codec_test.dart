@@ -195,6 +195,35 @@ void main() {
       expect(() => _decoder.decode(encoded), _invalidFormat);
     });
 
+    test('decodes a header and payload given separately', () {
+      final original = _text(4096);
+      final encoded = _encoder.encode(original);
+      final frame = BlockFrame.read(encoded);
+      final header = BlockFrame.readHeader(encoded);
+      expect(_decoder.decodePayload(header, frame.payload), original);
+    });
+
+    test('rejects a payload whose size differs from storedLength', () {
+      final encoded = _encoder.encode(_text(4096));
+      final frame = BlockFrame.read(encoded);
+      final header = BlockFrame.readHeader(encoded);
+      final shorter = Uint8List.sublistView(frame.payload, 1);
+      expect(() => _decoder.decodePayload(header, shorter), _invalidFormat);
+    });
+
+    test('validates the header given to decodePayload', () {
+      final encoded = _encoder.encode(_random(32, 8));
+      final frame = BlockFrame.read(encoded);
+      const header = BlockHeader(
+        originalLength: 31,
+        storedLength: 32,
+        method: BlockMethod.stored,
+        crc: 0,
+      );
+      expect(
+          () => _decoder.decodePayload(header, frame.payload), _invalidFormat);
+    });
+
     test('rejects a huge storedLength before looking at the payload', () {
       final encoded = _encoder.encode(_text(4096));
       ByteData.sublistView(encoded).setUint32(

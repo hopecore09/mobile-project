@@ -56,14 +56,11 @@ class FileUnpacker {
       await reader.peekUint32() == ArchiveLayout.terminator;
 
   Future<Uint8List> _readBlock() async {
-    final headerBytes = await reader.readExactly(BlockFrame.headerSize);
-    final header = BlockFrame.readHeader(headerBytes);
+    final header = BlockFrame.readHeader(
+      await reader.readExactly(BlockFrame.headerSize),
+    );
     header.validate(decoder.maxBlockLength);
     final payload = await reader.readExactly(header.storedLength);
-    final framed = Uint8List(headerBytes.length + payload.length)
-      ..setRange(0, headerBytes.length, headerBytes)
-      ..setRange(
-          headerBytes.length, headerBytes.length + payload.length, payload);
-    return decoder.decode(framed).bytes;
+    return decoder.decodePayload(header, payload);
   }
 }
