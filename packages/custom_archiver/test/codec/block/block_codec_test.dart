@@ -106,8 +106,38 @@ Uint8List _compressedRunBlock(int byte, {bool withEndOfBlock = true}) {
   );
 }
 
+Uint8List _matchWithoutDistTableBlock() {
+  final matchSymbol = LitLenAlphabet.symbolForLength(3);
+  final lengths = List<int>.filled(LitLenAlphabet.size, 0);
+  lengths[65] = 1;
+  lengths[matchSymbol] = 2;
+  lengths[LitLenAlphabet.endOfBlock] = 2;
+  final litLen = CanonicalHuffman.fromLengths(lengths);
+  final bits = BitWriter()
+    ..writeBits(litLen.codeOf(65), 1)
+    ..writeBits(litLen.codeOf(matchSymbol), 2)
+    ..writeBits(litLen.codeOf(LitLenAlphabet.endOfBlock), 2);
+  final payload = BytesBuilder(copy: false)
+    ..add(HuffmanTableCodec.encodeLitLen(lengths))
+    ..add(HuffmanTableCodec.encodeDist(List.filled(DistAlphabet.size, 0)))
+    ..add(bits.takeBytes());
+  return BlockFrame.write(
+    originalLength: 400,
+    method: BlockMethod.compressed,
+    crc: 0,
+    payload: payload.takeBytes(),
+  );
+}
+
 void main() {
   group('BlockEncoder and BlockDecoder', () {
+    test('rejects a length symbol when the Dist table is empty', () {
+      final encoded = _matchWithoutDistTableBlock();
+      final frame = BlockFrame.read(encoded);
+      expect(frame.storedLength, lessThanOrEqualTo(frame.originalLength));
+      expect(() => _decoder.decode(encoded), _invalidFormat);
+    });
+
     test('rejects an empty data block', () {
       expect(() => _encoder.encode(Uint8List(0)), throwsArgumentError);
     });
