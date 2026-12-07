@@ -1,7 +1,15 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'src/app.dart';
+import 'src/data/local_file_system_repository.dart';
 
 void main() {
-  runApp(const FileManagerApp());
+  runApp(
+    FileManagerApp(
+      repository: const LocalFileSystemRepository(),
+      rootPath: Directory.current.path,
+    ),
+  );
 }
