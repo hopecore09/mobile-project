@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:custom_archiver/custom_archiver.dart';
 import 'package:file_manager/src/archiving/archive_job_exception.dart';
 import 'package:file_manager/src/archiving/isolate_archive_runner.dart';
+import 'package:file_manager/src/archiving/worker_messages.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -159,4 +160,29 @@ void main() {
     await expectLater(task.done, throwsA(isA<ArchiveJobException>()));
     expect(await Directory(at('out')).exists(), isFalse);
   });
+
+  test('completes successfully when the worker finishes before exit', () async {
+    final task = IsolateArchiveTask.watchEvents();
+    task.deliverEvent(const WorkerFinished());
+    task.deliverEvent(null);
+    await task.done;
+  });
+
+  test(
+    'reports an unexpected stop when the worker exits without finishing',
+    () async {
+      final task = IsolateArchiveTask.watchEvents();
+      task.deliverEvent(null);
+      await expectLater(
+        task.done,
+        throwsA(
+          isA<ArchiveJobException>().having(
+            (e) => e.message,
+            'message',
+            'The archive worker stopped unexpectedly',
+          ),
+        ),
+      );
+    },
+  );
 }

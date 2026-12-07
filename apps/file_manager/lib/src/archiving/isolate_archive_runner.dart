@@ -42,17 +42,22 @@ class IsolateArchiveTask implements ArchiveTask {
       StreamController<ArchiveProgress>.broadcast();
   final Completer<void> _done = Completer<void>();
   final ReceivePort _events = ReceivePort();
-  final ReceivePort _exit = ReceivePort();
   SendPort? _control;
   var _cancelRequested = false;
 
-  IsolateArchiveTask._();
+  IsolateArchiveTask._() {
+    _events.listen(_onEvent);
+  }
+
+  IsolateArchiveTask.watchEvents() : this._();
 
   static IsolateArchiveTask start(ArchiveJob job) {
     final task = IsolateArchiveTask._();
     task._spawn(job);
     return task;
   }
+
+  void deliverEvent(Object? message) => _onEvent(message);
 
   @override
   Stream<ArchiveProgress> get progress => _progress.stream;
@@ -67,18 +72,12 @@ class IsolateArchiveTask implements ArchiveTask {
   }
 
   Future<void> _spawn(ArchiveJob job) async {
-    _events.listen(_onEvent);
-    _exit.listen(
-      (_) => _finish(
-        const ArchiveJobException('The archive worker stopped unexpectedly'),
-      ),
-    );
     try {
       await Isolate.spawn(
         archiveWorker,
         WorkerStart(job, _events.sendPort),
         onError: _events.sendPort,
-        onExit: _exit.sendPort,
+        onExit: _events.sendPort,
       );
     } on IsolateSpawnException catch (error) {
       _finish(ArchiveJobException(error.message));
@@ -105,6 +104,10 @@ class IsolateArchiveTask implements ArchiveTask {
         );
       case [final Object? error, _]:
         _finish(ArchiveJobException('Archive worker failed: $error'));
+      case null:
+        _finish(
+          const ArchiveJobException('The archive worker stopped unexpectedly'),
+        );
     }
   }
 
@@ -116,7 +119,6 @@ class IsolateArchiveTask implements ArchiveTask {
       _done.completeError(error);
     }
     _events.close();
-    _exit.close();
     _progress.close();
   }
 }
