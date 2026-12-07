@@ -96,6 +96,48 @@ void main() {
       expect(entries.map((e) => e.name), ['real.txt']);
     });
 
+    test('skips a named pipe', () async {
+      await writeFile('real.txt', [1]);
+      final result = await Process.run('mkfifo', [p.join(root.path, 'pipe')]);
+      expect(result.exitCode, 0);
+      final entries = await _repository.list(root.path);
+      expect(entries.map((e) => e.name), ['real.txt']);
+    }, skip: !Platform.isLinux && !Platform.isAndroid);
+
+    test('does not list device nodes', () async {
+      final names = (await _repository.list('/dev')).map((e) => e.name);
+      expect(names, isNot(contains('null')));
+      expect(names, isNot(contains('zero')));
+    }, skip: !Platform.isLinux && !Platform.isAndroid);
+
+    test('throws FileListingException for an unreadable directory', () async {
+      await makeDirectory('locked');
+      final locked = p.join(root.path, 'locked');
+      await Process.run('chmod', ['000', locked]);
+      addTearDown(() => Process.run('chmod', ['755', locked]));
+      await expectLater(
+        _repository.list(locked),
+        throwsA(
+          isA<FileListingException>().having(
+            (e) => e.cause,
+            'cause',
+            isA<FileSystemException>(),
+          ),
+        ),
+      );
+    }, skip: !Platform.isLinux && !Platform.isAndroid);
+
+    test(
+      'keeps listing when an entry disappears before it is inspected',
+      () async {
+        await writeFile('stays.txt', [1]);
+        await Link(p.join(root.path, 'gone'))
+            .create(p.join(root.path, 'vanished.txt'));
+        final entries = await _repository.list(root.path);
+        expect(entries.map((e) => e.name), ['stays.txt']);
+      },
+    );
+
     test('throws FileListingException for a missing directory', () async {
       final missing = p.join(root.path, 'missing');
       await expectLater(

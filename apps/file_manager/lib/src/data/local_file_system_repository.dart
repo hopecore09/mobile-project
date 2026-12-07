@@ -29,8 +29,10 @@ class LocalFileSystemRepository implements FileSystemRepository {
 
   Future<FileEntry?> _toEntry(FileSystemEntity entity) async {
     final stat = await entity.stat();
-    if (stat.type == FileSystemEntityType.notFound) return null;
     final isDirectory = stat.type == FileSystemEntityType.directory;
+    final isFile =
+        stat.type == FileSystemEntityType.file && !_isDevice(stat.mode);
+    if (!isDirectory && !isFile) return null;
     return FileEntry(
       name: p.basename(entity.path),
       path: entity.path,
@@ -39,4 +41,13 @@ class LocalFileSystemRepository implements FileSystemRepository {
       modified: stat.modified,
     );
   }
+
+  static bool _isDevice(int mode) {
+    final type = mode & _fileTypeMask;
+    return type == _characterDevice || type == _blockDevice;
+  }
+
+  static const int _fileTypeMask = 0xF000;
+  static const int _characterDevice = 0x2000;
+  static const int _blockDevice = 0x6000;
 }
