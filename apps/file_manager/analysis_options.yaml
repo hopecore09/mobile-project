@@ -1,0 +1,15 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+
+linter:
+  rules:
+    - prefer_final_locals
+    - prefer_final_fields
+    - avoid_catches_without_on_clauses
+    - only_throw_errors
+    - close_sinks
+    - cancel_subscriptions

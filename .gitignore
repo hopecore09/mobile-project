@@ -7,3 +7,12 @@ pubspec.lock
 *.iml
 .idea/
 .vscode/
+local.properties
+.gradle/
+.cxx/
+.flutter-plugins
+*.apk
+*.aab
+*.jks
+*.keystore
+key.properties
