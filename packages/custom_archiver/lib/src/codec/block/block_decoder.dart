@@ -33,8 +33,11 @@ class BlockDecoder {
       offset: offset,
       maxBlockLength: maxBlockLength,
     );
+    final restored = decodePayload(frame, frame.payload);
     return DecodedBlock(
-      bytes: decodePayload(frame, frame.payload),
+      bytes: frame.method == BlockMethod.stored
+          ? Uint8List.fromList(restored)
+          : restored,
       bytesRead: frame.bytesRead,
       method: frame.method,
     );

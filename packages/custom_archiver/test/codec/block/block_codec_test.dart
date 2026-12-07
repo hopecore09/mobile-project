@@ -195,6 +195,26 @@ void main() {
       expect(() => _decoder.decode(encoded), _invalidFormat);
     });
 
+    test('decode returns a copy of a stored block', () {
+      final original = _random(32, 8);
+      final encoded = _encoder.encode(original);
+      expect(BlockFrame.read(encoded).method, BlockMethod.stored);
+      final decoded = _decoder.decode(encoded);
+      expect(decoded.bytes, original);
+      encoded[BlockFrame.headerSize] ^= 0xFF;
+      expect(decoded.bytes, original);
+    });
+
+    test('decodePayload of a stored block aliases the payload', () {
+      final encoded = _encoder.encode(_random(32, 8));
+      final frame = BlockFrame.read(encoded);
+      expect(frame.method, BlockMethod.stored);
+      final decoded = _decoder.decodePayload(frame, frame.payload);
+      expect(decoded, same(frame.payload));
+      frame.payload[0] ^= 0xFF;
+      expect(decoded[0], frame.payload[0]);
+    });
+
     test('decodes a header and payload given separately', () {
       final original = _text(4096);
       final encoded = _encoder.encode(original);
