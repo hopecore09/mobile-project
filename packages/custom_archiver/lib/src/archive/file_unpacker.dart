@@ -8,6 +8,7 @@ import '../api/entry_header.dart';
 import '../codec/block/block_decoder.dart';
 import '../codec/block/block_frame.dart';
 import '../format/crc32.dart';
+import '../stream/sink_flush.dart';
 import 'archive_layout.dart';
 import 'byte_stream_reader.dart';
 import 'unpack_progress.dart';
@@ -34,6 +35,7 @@ class FileUnpacker {
       decodedSum += bytes.length;
       crc.add(bytes);
       sink.add(bytes);
+      await SinkFlush.flush(sink);
       progress.addBytes(bytes.length, entry.path);
     }
     await reader.readUint32();
