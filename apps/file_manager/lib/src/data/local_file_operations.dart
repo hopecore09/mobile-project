@@ -9,7 +9,14 @@ import 'file_operations.dart';
 class LocalFileOperations implements FileOperations {
   static const int _crossDeviceError = 18;
 
-  const LocalFileOperations();
+  final Future<void> Function(String source, String target)? copyFile;
+  final Future<FileSystemEntity> Function(
+    FileSystemEntity source,
+    String target,
+  )?
+  renameEntity;
+
+  const LocalFileOperations({this.copyFile, this.renameEntity});
 
   @override
   Future<void> createDirectory(String parentPath, String name) async {
@@ -36,7 +43,7 @@ class LocalFileOperations implements FileOperations {
   @override
   Future<void> copy(String sourcePath, String targetDirectory) async {
     final target = await _transferTarget(sourcePath, targetDirectory);
-    await _guard(() => _copyEntity(sourcePath, target));
+    await _guard(() => _copyAndCleanOnFailure(sourcePath, target));
   }
 
   @override
@@ -44,13 +51,13 @@ class LocalFileOperations implements FileOperations {
     final target = await _transferTarget(sourcePath, targetDirectory);
     final source = await _existing(sourcePath);
     try {
-      await source.rename(target);
+      await _rename(source, target);
     } on FileSystemException catch (error) {
       if (error.osError?.errorCode != _crossDeviceError) {
         throw FileOperationException(_describe(error), cause: error);
       }
       await _guard(() async {
-        await _copyEntity(sourcePath, target);
+        await _copyAndCleanOnFailure(sourcePath, target);
         await source.delete(recursive: source is Directory);
       });
     }
@@ -109,10 +116,49 @@ class LocalFileOperations implements FileOperations {
       case FileSystemEntityType.link:
         await Link(target).create(await Link(source).target());
       case FileSystemEntityType.file:
-        await File(source).copy(target);
+        await _copyFile(source, target);
       default:
         break;
     }
+  }
+
+  Future<void> _copyAndCleanOnFailure(String sourcePath, String target) async {
+    try {
+      await _copyEntity(sourcePath, target);
+    } on Object {
+      try {
+        await _deleteIfPresent(target);
+      } on FileSystemException catch (_) {}
+      rethrow;
+    }
+  }
+
+  Future<void> _deleteIfPresent(String path) async {
+    switch (await FileSystemEntity.type(path, followLinks: false)) {
+      case FileSystemEntityType.directory:
+        await Directory(path).delete(recursive: true);
+      case FileSystemEntityType.link:
+        await Link(path).delete();
+      case FileSystemEntityType.file:
+        await File(path).delete();
+      default:
+        break;
+    }
+  }
+
+  Future<void> _copyFile(String source, String target) async {
+    if (copyFile case final copy?) {
+      await copy(source, target);
+      return;
+    }
+    await File(source).copy(target);
+  }
+
+  Future<FileSystemEntity> _rename(FileSystemEntity source, String target) {
+    if (renameEntity case final rename?) {
+      return rename(source, target);
+    }
+    return source.rename(target);
   }
 
   Future<void> _guard(Future<void> Function() action) async {

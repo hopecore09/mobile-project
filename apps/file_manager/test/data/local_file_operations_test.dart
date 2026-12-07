@@ -150,6 +150,24 @@ void main() {
     });
   });
 
+  test('removes a partial tree when a file copy fails mid-directory', () async {
+    await writeFile('src/ok.txt', 'ok');
+    await writeFile('src/sub/fail.txt', 'fail');
+    await Directory(at('dest')).create();
+    final operations = LocalFileOperations(
+      copyFile: (source, target) async {
+        if (p.basename(source) == 'fail.txt') {
+          throw FileSystemException('copy failed', source);
+        }
+        await File(source).copy(target);
+      },
+    );
+    await expectLater(operations.copy(at('src'), at('dest')), _failure);
+    expect(await Directory(at('dest/src')).exists(), isFalse);
+    expect(await File(at('src/ok.txt')).readAsString(), 'ok');
+    expect(await File(at('src/sub/fail.txt')).readAsString(), 'fail');
+  });
+
   group('move', () {
     test('moves a file and a folder', () async {
       await writeFile('a.txt', 'a');
@@ -168,5 +186,33 @@ void main() {
       await expectLater(_operations.move(at('src'), at('src/inner')), _failure);
       expect(await File(at('src/inner/a.txt')).exists(), isTrue);
     });
+
+    test(
+      'cleans a partial destination on a failed cross-volume move',
+      () async {
+        await writeFile('src/ok.txt', 'ok');
+        await writeFile('src/sub/fail.txt', 'fail');
+        await Directory(at('dest')).create();
+        final operations = LocalFileOperations(
+          renameEntity: (source, target) {
+            throw FileSystemException(
+              'Invalid cross-device link',
+              source.path,
+              const OSError('Invalid cross-device link', 18),
+            );
+          },
+          copyFile: (source, target) async {
+            if (p.basename(source) == 'fail.txt') {
+              throw FileSystemException('copy failed', source);
+            }
+            await File(source).copy(target);
+          },
+        );
+        await expectLater(operations.move(at('src'), at('dest')), _failure);
+        expect(await Directory(at('dest/src')).exists(), isFalse);
+        expect(await File(at('src/ok.txt')).readAsString(), 'ok');
+        expect(await File(at('src/sub/fail.txt')).readAsString(), 'fail');
+      },
+    );
   });
 }
