@@ -11,5 +11,3 @@ packages/
 apps/
   file_manager/      # Flutter-приложение (появится позже)
 ```
-
-Формат архива описан в [packages/custom_archiver/FORMAT.md](packages/custom_archiver/FORMAT.md).
