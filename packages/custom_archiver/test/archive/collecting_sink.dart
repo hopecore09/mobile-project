@@ -7,6 +7,8 @@ class CollectingSink implements StreamSink<List<int>> {
 
   Uint8List get bytes => _bytes.toBytes();
 
+  bool get isClosed => _done.isCompleted;
+
   @override
   void add(List<int> event) => _bytes.add(event);
 

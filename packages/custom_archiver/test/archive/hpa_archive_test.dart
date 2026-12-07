@@ -295,5 +295,42 @@ void main() {
         await target.dispose();
       });
     });
+
+    group('abort after a failed file', () {
+      Future<void> expectAborted(
+        Uint8List bytes,
+        Matcher error, {
+        String path = 'a.txt',
+      }) async {
+        final target = MemoryEntryTarget();
+        await expectLater(
+          _unpacker.unpack(Stream.value(bytes), target),
+          error,
+        );
+        expect(target.abortCount, 1);
+        expect(target.sinkFor(path)!.isClosed, isTrue);
+        expect(target.files.containsKey(path), isFalse);
+        await target.dispose();
+        expect(target.files.containsKey(path), isFalse);
+      }
+
+      test('closes the sink and drops the file after a CRC error', () async {
+        final bytes = await packToBytes([
+          MemoryFileSource('a.txt', [1, 2, 3, 4])
+        ]);
+        bytes[bytes.length - 2] ^= 0xFF;
+        await expectAborted(bytes, crcMismatch);
+      });
+
+      test('closes the sink and drops the file after a size mismatch',
+          () async {
+        final bytes = await packToBytes([
+          MemoryFileSource('a.txt', [1, 2, 3, 4])
+        ]);
+        setUint64(bytes, ArchiveLayout.totalOriginalSizeOffset, 5);
+        setUint64(bytes, blockHeaderOffset('a.txt') - 8, 5);
+        await expectAborted(bytes, sizeMismatch);
+      });
+    });
   });
 }
