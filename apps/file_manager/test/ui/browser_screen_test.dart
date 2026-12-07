@@ -4,6 +4,7 @@ import 'package:file_manager/src/app.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/fake_archive_runner.dart';
 import '../support/fake_file_operations.dart';
 import '../support/fake_file_system_repository.dart';
 
@@ -25,6 +26,7 @@ Future<void> _pumpApp(
     FileManagerApp(
       repository: repo,
       operations: FakeFileOperations(),
+      archiveRunner: FakeArchiveRunner(),
       rootPath: '/root',
     ),
   );
@@ -85,6 +87,7 @@ void main() {
       FileManagerApp(
         repository: repository,
         operations: FakeFileOperations(),
+        archiveRunner: FakeArchiveRunner(),
         rootPath: '/root',
       ),
     );

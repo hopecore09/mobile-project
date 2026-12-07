@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'archiving/archive_task.dart';
 import 'data/file_operations.dart';
 import 'data/file_system_repository.dart';
 import 'ui/actions/file_actions_controller.dart';
@@ -9,12 +10,14 @@ import 'ui/browser/browser_screen.dart';
 class FileManagerApp extends StatefulWidget {
   final FileSystemRepository repository;
   final FileOperations operations;
+  final ArchiveRunner archiveRunner;
   final String rootPath;
 
   const FileManagerApp({
     super.key,
     required this.repository,
     required this.operations,
+    required this.archiveRunner,
     required this.rootPath,
   });
 
@@ -46,7 +49,11 @@ class _FileManagerAppState extends State<FileManagerApp> {
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
       ),
-      home: BrowserScreen(controller: _browser, actions: _actions),
+      home: BrowserScreen(
+        controller: _browser,
+        actions: _actions,
+        archiveRunner: widget.archiveRunner,
+      ),
     );
   }
 }

@@ -1,6 +1,13 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+
+import '../../archiving/archive_error_messages.dart';
+import '../../archiving/archive_names.dart';
+import '../../archiving/archive_task.dart';
+import '../../domain/file_entry.dart';
 
 import '../actions/file_actions_controller.dart';
+import '../dialogs/archive_progress_dialog.dart';
 import '../dialogs/confirm_dialog.dart';
 import '../dialogs/name_dialog.dart';
 import 'browser_controller.dart';
@@ -11,11 +18,13 @@ import 'entry_tile.dart';
 class BrowserScreen extends StatefulWidget {
   final BrowserController controller;
   final FileActionsController actions;
+  final ArchiveRunner archiveRunner;
 
   const BrowserScreen({
     super.key,
     required this.controller,
     required this.actions,
+    required this.archiveRunner,
   });
 
   @override
@@ -98,6 +107,11 @@ class _BrowserScreenState extends State<BrowserScreen> {
             onPressed: _rename,
           ),
         IconButton(
+          tooltip: 'Pack',
+          icon: const Icon(Icons.archive_outlined),
+          onPressed: _pack,
+        ),
+        IconButton(
           tooltip: 'Copy',
           icon: const Icon(Icons.copy),
           onPressed: _actions.copySelection,
@@ -156,6 +170,79 @@ class _BrowserScreenState extends State<BrowserScreen> {
     if (confirmed) await _report(_actions.deleteSelected());
   }
 
+  Future<void> _pack() async {
+    final selected = _actions.selected.toList()..sort();
+    final name = await NameDialog.show(
+      context,
+      title: 'Pack into archive',
+      action: 'Pack',
+      initialName: ArchiveNames.suggestedArchiveName(selected),
+    );
+    if (name == null || !mounted) return;
+    final archiveName = ArchiveNames.withExtension(name);
+    final task = widget.archiveRunner.pack(
+      baseDirectory: _browser.currentPath,
+      selectedPaths: selected,
+      outputPath: p.join(_browser.currentPath, archiveName),
+    );
+    final succeeded = await _runArchive(
+      'Packing $archiveName',
+      task,
+      'Packed into $archiveName',
+    );
+    if (succeeded) _actions.clearSelection();
+  }
+
+  Future<void> _open(FileEntry entry) async {
+    if (entry.isDirectory) {
+      await _browser.enter(entry);
+      return;
+    }
+    if (!ArchiveNames.isArchive(entry.path)) return;
+    final confirmed = await ConfirmDialog.show(
+      context,
+      title: 'Unpack',
+      message: 'Unpack ${entry.name} into this folder?',
+      action: 'Unpack',
+    );
+    if (!confirmed || !mounted) return;
+    final destination = await ArchiveNames.freeDestination(
+      _browser.currentPath,
+      entry.path,
+    );
+    if (!mounted) return;
+    final task = widget.archiveRunner.unpack(
+      archivePath: entry.path,
+      destinationDirectory: destination,
+    );
+    await _runArchive(
+      'Unpacking ${entry.name}',
+      task,
+      'Unpacked into ${p.basename(destination)}',
+    );
+  }
+
+  Future<bool> _runArchive(
+    String title,
+    ArchiveTask task,
+    String success,
+  ) async {
+    final outcome = await ArchiveProgressDialog.show(
+      context,
+      title: title,
+      task: task,
+    );
+    await _browser.refresh();
+    if (!mounted) return outcome.succeeded;
+    final error = outcome.error;
+    final message = error == null
+        ? success
+        : ArchiveErrorMessages.describe(error);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+    return outcome.succeeded;
+  }
+
   Future<void> _report(Future<String?> operation) async {
     final error = await operation;
     if (error == null || !mounted) return;
@@ -188,9 +275,8 @@ class _BrowserScreenState extends State<BrowserScreen> {
           return EntryTile(
             entry: entry,
             selected: _actions.isSelected(entry),
-            onTap: () => _actions.hasSelection
-                ? _actions.toggle(entry)
-                : _browser.enter(entry),
+            onTap: () =>
+                _actions.hasSelection ? _actions.toggle(entry) : _open(entry),
             onLongPress: () => _actions.toggle(entry),
           );
         },

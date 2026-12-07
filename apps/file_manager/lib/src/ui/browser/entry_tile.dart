@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../archiving/archive_names.dart';
 import '../../domain/file_entry.dart';
 import '../format/file_size_format.dart';
 
@@ -26,6 +27,8 @@ class EntryTile extends StatelessWidget {
             ? Icons.check_circle
             : entry.isDirectory
             ? Icons.folder
+            : ArchiveNames.isArchive(entry.path)
+            ? Icons.archive_outlined
             : Icons.insert_drive_file_outlined,
       ),
       title: Text(entry.name),
