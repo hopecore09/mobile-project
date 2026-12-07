@@ -3,7 +3,7 @@
 build/
 .flutter-plugins
 .flutter-plugins-dependencies
-pubspec.lock
+packages/custom_archiver/pubspec.lock
 *.iml
 .idea/
 .vscode/
