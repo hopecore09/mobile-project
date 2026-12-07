@@ -12,6 +12,8 @@ class MemoryEntryTarget implements EntryTarget {
   var createDirectoryCount = 0;
   var abortCount = 0;
   Error? abortError;
+  Error? createError;
+  StreamSink<List<int>> Function()? sinkFactory;
   final Map<String, CollectingSink> _sinks = {};
   final Map<String, CollectingSink> _open = {};
 
@@ -20,6 +22,10 @@ class MemoryEntryTarget implements EntryTarget {
   @override
   Future<StreamSink<List<int>>> create(EntryHeader header) async {
     createCount++;
+    final failure = createError;
+    if (failure != null) throw failure;
+    final factory = sinkFactory;
+    if (factory != null) return factory();
     final sink = CollectingSink();
     _sinks[header.path] = sink;
     _open[header.path] = sink;

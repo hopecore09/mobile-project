@@ -6,7 +6,9 @@ class MemoryFileSource extends FileSource {
   final List<int> content;
   final int _length;
 
-  MemoryFileSource(this.path, List<int> content, {int? length})
+  final int? chunkSize;
+
+  MemoryFileSource(this.path, List<int> content, {int? length, this.chunkSize})
       : content = List<int>.from(content),
         _length = length ?? content.length;
 
@@ -16,6 +18,12 @@ class MemoryFileSource extends FileSource {
   @override
   Stream<List<int>> open() {
     if (content.isEmpty) return const Stream.empty();
-    return Stream<List<int>>.fromIterable([content]);
+    final size = chunkSize;
+    if (size == null) return Stream<List<int>>.fromIterable([content]);
+    return Stream<List<int>>.fromIterable([
+      for (var i = 0; i < content.length; i += size)
+        content.sublist(
+            i, i + size > content.length ? content.length : i + size),
+    ]);
   }
 }
