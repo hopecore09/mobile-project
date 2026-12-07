@@ -53,7 +53,7 @@ class BlockDecoder {
     }
     final restored = switch (header.method) {
       BlockMethod.stored => payload,
-      BlockMethod.compressed => _decodeCompressed(header, payload),
+      BlockMethod.compressed => _decodeCompressedPayload(header, payload),
     };
     if (restored.length != header.originalLength) {
       throw ArchiverException(
@@ -68,6 +68,19 @@ class BlockDecoder {
       );
     }
     return restored;
+  }
+
+  Uint8List _decodeCompressedPayload(BlockHeader header, Uint8List payload) {
+    try {
+      return _decodeCompressed(header, payload);
+    } on ArchiverException catch (error) {
+      if (error.code != ArchiverError.truncatedData) rethrow;
+      throw ArchiverException(
+        ArchiverError.invalidFormat,
+        'Compressed block data ends before its end-of-block symbol',
+        cause: error,
+      );
+    }
   }
 
   Uint8List _decodeCompressed(BlockHeader header, Uint8List payload) {

@@ -72,7 +72,7 @@ DecodedBlock _roundTrip(Uint8List original) {
 
 const _runLength = 1 + 2 * Lz77Limits.maxMatchLength;
 
-Uint8List _compressedRunBlock(int byte) {
+Uint8List _compressedRunBlock(int byte, {bool withEndOfBlock = true}) {
   final lengths = List<int>.filled(LitLenAlphabet.size, 0);
   final matchSymbol = LitLenAlphabet.symbolForLength(Lz77Limits.maxMatchLength);
   lengths[byte] = 1;
@@ -88,15 +88,20 @@ Uint8List _compressedRunBlock(int byte) {
       ..writeBits(litLen.codeOf(matchSymbol), 2)
       ..writeBits(dist.codeOf(0), 1);
   }
-  bits.writeBits(litLen.codeOf(LitLenAlphabet.endOfBlock), 2);
+  if (withEndOfBlock) {
+    bits.writeBits(litLen.codeOf(LitLenAlphabet.endOfBlock), 2);
+  } else {
+    bits.writeBits(litLen.codeOf(byte), 1);
+  }
+  final length = withEndOfBlock ? _runLength : _runLength + 1;
   final payload = BytesBuilder(copy: false)
     ..add(HuffmanTableCodec.encodeLitLen(lengths))
     ..add(HuffmanTableCodec.encodeDist(distLengths))
     ..add(bits.takeBytes());
   return BlockFrame.write(
-    originalLength: _runLength,
+    originalLength: length,
     method: BlockMethod.compressed,
-    crc: Crc32.of(List<int>.filled(_runLength, byte)),
+    crc: Crc32.of(List<int>.filled(length, byte)),
     payload: payload.takeBytes(),
   );
 }
@@ -266,6 +271,45 @@ void main() {
         Endian.little,
       );
       expect(() => _decoder.decode(padded), _invalidFormat);
+    });
+
+    test('maps a bit stream that ends before EOB to invalidFormat', () {
+      final encoded = _compressedRunBlock(65, withEndOfBlock: false);
+      expect(
+        () => _decoder.decode(encoded),
+        throwsA(
+          isA<ArchiverException>()
+              .having((e) => e.code, 'code', ArchiverError.invalidFormat)
+              .having(
+                (e) => (e.cause as ArchiverException).code,
+                'cause code',
+                ArchiverError.truncatedData,
+              ),
+        ),
+      );
+    });
+
+    test('maps Huffman tables cut off inside storedLength to invalidFormat',
+        () {
+      final encoded = BlockFrame.write(
+        originalLength: 100,
+        method: BlockMethod.compressed,
+        crc: 0,
+        payload: [1, 2, 3],
+      );
+      expect(() => _decoder.decode(encoded), _invalidFormat);
+    });
+
+    test('still reports a frame shorter than storedLength as truncated', () {
+      final encoded = _encoder.encode(_text(4096));
+      final cut = Uint8List.sublistView(encoded, 0, encoded.length - 1);
+      expect(
+        () => _decoder.decode(cut),
+        throwsA(
+          isA<ArchiverException>()
+              .having((e) => e.code, 'code', ArchiverError.truncatedData),
+        ),
+      );
     });
 
     test('rejects a non-zero padding tail after EOB', () {
