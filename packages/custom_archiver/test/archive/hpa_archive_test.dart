@@ -332,5 +332,64 @@ void main() {
         await expectAborted(bytes, sizeMismatch);
       });
     });
+
+    group('blocks exceeding the declared originalSize', () {
+      test('rejects the first block before writing or reading its payload',
+          () async {
+        final bytes = await packToBytes(
+            [MemoryFileSource('a.txt', List.filled(4096, 7))]);
+        setUint64(bytes, ArchiveLayout.totalOriginalSizeOffset, 10);
+        setUint64(bytes, blockHeaderOffset('a.txt') - 8, 10);
+        final target = MemoryEntryTarget();
+        await expectLater(
+          _unpacker.unpack(Stream.value(bytes), target),
+          sizeMismatch,
+        );
+        expect(target.sinkFor('a.txt')!.bytes, isEmpty);
+        expect(target.abortCount, 1);
+        await target.dispose();
+      });
+
+      test('writes only the blocks that fit before rejecting the next one',
+          () async {
+        const blockLength = 100;
+        final sink = CollectingSink();
+        await const HpaPacker(maxBlockLength: blockLength)
+            .pack([MemoryFileSource('a.bin', List.filled(250, 9))], sink);
+        final bytes = sink.bytes;
+        await sink.close();
+        setUint64(bytes, ArchiveLayout.totalOriginalSizeOffset, 150);
+        setUint64(bytes, blockHeaderOffset('a.bin') - 8, 150);
+        final target = MemoryEntryTarget();
+        await expectLater(
+          const HpaUnpacker(maxBlockLength: blockLength)
+              .unpack(Stream.value(bytes), target),
+          sizeMismatch,
+        );
+        expect(target.sinkFor('a.bin')!.bytes, List.filled(100, 9));
+        expect(target.abortCount, 1);
+        await target.dispose();
+      });
+
+      test('does not read the payload of the offending block', () async {
+        final bytes = await packToBytes(
+            [MemoryFileSource('a.txt', List.filled(4096, 7))]);
+        setUint64(bytes, ArchiveLayout.totalOriginalSizeOffset, 10);
+        setUint64(bytes, blockHeaderOffset('a.txt') - 8, 10);
+        final headerEnd = blockHeaderOffset('a.txt') + BlockFrame.headerSize;
+        var served = 0;
+        final stream = Stream<List<int>>.fromIterable([
+          for (var i = 0; i < headerEnd; i++) [bytes[i]],
+          bytes.sublist(headerEnd),
+        ]).map((chunk) {
+          served += chunk.length;
+          return chunk;
+        });
+        final target = MemoryEntryTarget();
+        await expectLater(_unpacker.unpack(stream, target), sizeMismatch);
+        expect(served, lessThanOrEqualTo(headerEnd + 1));
+        await target.dispose();
+      });
+    });
   });
 }

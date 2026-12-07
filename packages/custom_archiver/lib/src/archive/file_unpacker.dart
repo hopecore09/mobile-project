@@ -31,7 +31,7 @@ class FileUnpacker {
     var decodedSum = 0;
     while (!await _atTerminator()) {
       cancellationToken?.throwIfCancelled();
-      final bytes = await _readBlock();
+      final bytes = await _readBlock(entry.originalSize - decodedSum);
       decodedSum += bytes.length;
       crc.add(bytes);
       sink.add(bytes);
@@ -57,11 +57,17 @@ class FileUnpacker {
   Future<bool> _atTerminator() async =>
       await reader.peekUint32() == ArchiveLayout.terminator;
 
-  Future<Uint8List> _readBlock() async {
+  Future<Uint8List> _readBlock(int remaining) async {
     final header = BlockFrame.readHeader(
       await reader.readExactly(BlockFrame.headerSize),
     );
     header.validate(decoder.maxBlockLength);
+    if (header.originalLength > remaining) {
+      throw const ArchiverException(
+        ArchiverError.sizeMismatch,
+        'Block data exceeds the originalSize of the entry',
+      );
+    }
     final payload = await reader.readExactly(header.storedLength);
     return decoder.decodePayload(header, payload);
   }
