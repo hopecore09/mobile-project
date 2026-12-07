@@ -10,6 +10,9 @@ dependencies:
   flutter:
     sdk: flutter
   material_ui: ^1.1.0
+  path: ^1.9.1
+  custom_archiver:
+    path: ../../packages/custom_archiver
 
 dev_dependencies:
   flutter_test:
