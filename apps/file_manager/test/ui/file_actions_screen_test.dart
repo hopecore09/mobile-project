@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../support/fake_archive_runner.dart';
 import '../support/fake_file_operations.dart';
+import '../support/fake_storage_permission.dart';
 import '../support/fake_file_system_repository.dart';
 
 FakeFileSystemRepository _repository() => FakeFileSystemRepository({
@@ -22,6 +23,7 @@ Future<FakeFileOperations> _pump(WidgetTester tester) async {
       repository: _repository(),
       operations: operations,
       archiveRunner: FakeArchiveRunner(),
+      storagePermission: FakeStoragePermission(),
       rootPath: '/root',
     ),
   );

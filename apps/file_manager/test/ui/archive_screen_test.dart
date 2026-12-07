@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../support/fake_archive_runner.dart';
 import '../support/fake_file_operations.dart';
+import '../support/fake_storage_permission.dart';
 import '../support/fake_file_system_repository.dart';
 
 const _root = '/nonexistent-root-for-tests';
@@ -25,6 +26,7 @@ Future<FakeArchiveRunner> _pump(WidgetTester tester) async {
       repository: _repository(),
       operations: FakeFileOperations(),
       archiveRunner: runner,
+      storagePermission: FakeStoragePermission(),
       rootPath: _root,
     ),
   );
