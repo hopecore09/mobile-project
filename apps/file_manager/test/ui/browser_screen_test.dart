@@ -4,6 +4,7 @@ import 'package:file_manager/src/app.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/fake_file_operations.dart';
 import '../support/fake_file_system_repository.dart';
 
 FakeFileSystemRepository _repository() => FakeFileSystemRepository({
@@ -20,7 +21,13 @@ Future<void> _pumpApp(
   WidgetTester tester,
   FakeFileSystemRepository repo,
 ) async {
-  await tester.pumpWidget(FileManagerApp(repository: repo, rootPath: '/root'));
+  await tester.pumpWidget(
+    FileManagerApp(
+      repository: repo,
+      operations: FakeFileOperations(),
+      rootPath: '/root',
+    ),
+  );
   await tester.pumpAndSettle();
 }
 
@@ -75,7 +82,11 @@ void main() {
   testWidgets('shows a loading indicator while listing', (tester) async {
     final repository = _repository()..gate = Completer<void>();
     await tester.pumpWidget(
-      FileManagerApp(repository: repository, rootPath: '/root'),
+      FileManagerApp(
+        repository: repository,
+        operations: FakeFileOperations(),
+        rootPath: '/root',
+      ),
     );
     await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
