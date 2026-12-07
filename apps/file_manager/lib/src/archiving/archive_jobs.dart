@@ -40,6 +40,7 @@ final class PackJob extends ArchiveJob {
     final sources = await const PackSourceCollector().collect(
       baseDirectory,
       selectedPaths,
+      cancellationToken: token,
     );
     token.throwIfCancelled();
     final sink = output.openWrite();

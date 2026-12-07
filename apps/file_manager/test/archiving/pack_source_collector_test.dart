@@ -94,4 +94,26 @@ void main() {
       throwsArgumentError,
     );
   });
+
+  test('stops at a directory when cancelled during traversal', () async {
+    await writeFile('a/one.txt', '1');
+    await writeFile('a/sub/two.txt', '22');
+    await writeFile('a/sub/deep/three.txt', '333');
+    final token = CancellationToken();
+    final collector = PackSourceCollector(
+      onDirectory: (path) {
+        if (p.basename(path) == 'sub') token.cancel();
+      },
+    );
+    await expectLater(
+      collector.collect(root.path, [at('a')], cancellationToken: token),
+      throwsA(
+        isA<ArchiverException>().having(
+          (e) => e.code,
+          'code',
+          ArchiverError.cancelled,
+        ),
+      ),
+    );
+  });
 }
