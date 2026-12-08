@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.karrenabananera.file_manager"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
